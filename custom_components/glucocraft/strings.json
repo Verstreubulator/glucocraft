@@ -217,7 +217,7 @@
             },
             "displays": {
                 "title": "Display Card and Wall Panels",
-                "description": "The display card on the dashboard and any wall panels. The display colors are used for the glucose value and for everything else that shows a zone by color; the graph range colors only for the range bands of the graphs. Color is never the only cue: the zone word under the glucose value names the zone in every setting. On a chosen background the text is black or white, whichever contrasts more, and the graphs keep their black area. The CGM Report keeps the colors of the published report examples.\n\n**Contrast of the saved colors:** {contrast_note} The note changes no color; the chosen colors are always used. The minimums are those of the Web Content Accessibility Guidelines (WCAG) 2.2: 4.5:1 for text and 3:1 for large text such as the glucose value (World Wide Web Consortium, 2024). The default graph range colors are those of the CGM Report's glucose profile. The setting *Outline text* draws an edge around the graph labels and the text in a zone color.\n\n**Wall-panel address:** {panel_address}",
+                "description": "The display card on the dashboard and any wall panels. The display colors color the glucose value, the range bands of the graphs and everything else that shows a zone by color, so that a glucose value always has the color of its band. By default they are the time-in-ranges colors of the CGM Report, which always keeps them. Color is never the only cue: the zone word under the glucose value names the zone in every setting. On a chosen background the text is black or white, whichever contrasts more, and the graphs keep their black area.\n\n**Contrast of the saved colors:** {contrast_note} The note changes no color; the chosen colors are always used. The minimums are those of the Web Content Accessibility Guidelines (WCAG) 2.2: 4.5:1 for text and 3:1 for large text such as the glucose value (World Wide Web Consortium, 2024). On black, the default very-low color reaches 2.5:1; a lighter background, *Outline text* or a color of your own raises the contrast.\n\n**Wall-panel address:** {panel_address}",
                 "data": {
                     "display_card": "Display card layout",
                     "trend_display": "Trend shown as",
@@ -240,47 +240,21 @@
                 "data_description": {
                     "display_card": "The layout of the display card on the Start page (titled GlucoCraft) of GlucoCraft's dashboard, while *Dashboard in the sidebar* is on; a display card added to another dashboard has the layout of its own card type. It does not have to match any wall panel: a card that does not match a panel shows the same information in a different layout. Default: Square.",
                     "trend_display": "How every display (the display cards and any wall panels) shows the trend in its TREND column: as the arrow, turned by the rate of change, or as the trend word, the broader category of the same rate (for example *Changing slowly*; a longer word on two lines). The trend is not shown while there is no current data, during a sensor warm-up or while the trend is unknown. The zone word is shown under the glucose value with either choice. The small value in the corner of the square wall panel's weekly pages shows the trend as the arrow with either choice. Default: Arrow.",
-                    "color_very_low": "The color of glucose values below the very-low limit. Default: dark red.",
-                    "color_low": "The color of low glucose values (below the low limit, not below the very-low limit). Default: red.",
-                    "color_near_low": "The color of in-range glucose values below the tight range. Default: amber.",
-                    "color_tight_range": "The color of glucose values in the tight range. Default: green.",
-                    "color_near_high": "The color of in-range glucose values above the tight range. Default: amber.",
-                    "color_high": "The color of high glucose values (above the high limit, not above the very-high limit). Default: blue.",
-                    "color_very_high": "The color of glucose values above the very-high limit. Default: dark blue.",
-                    "colors_reset": "Returns every zone to the default palette, which shows lows in red, highs in blue and the in-range zones in amber and green; the colors chosen above are not kept.",
+                    "color_very_low": "The color of glucose values below the very-low limit and of that graph band. Default: dark red.",
+                    "color_low": "The color of low glucose values (below the low limit, not below the very-low limit) and of that graph band. Default: red.",
+                    "color_near_low": "The color of in-range glucose values below the tight range and of that graph band. Default: green.",
+                    "color_tight_range": "The color of glucose values in the tight range and of that graph band. Default: light green.",
+                    "color_near_high": "The color of in-range glucose values above the tight range and of that graph band. Default: green.",
+                    "color_high": "The color of high glucose values (above the high limit, not above the very-high limit) and of that graph band. Default: yellow.",
+                    "color_very_high": "The color of glucose values above the very-high limit and of that graph band. Default: orange.",
+                    "colors_reset": "Returns every zone to the default colors, the time-in-ranges colors of the CGM Report; the colors chosen above are not kept.",
                     "card_background": "What is behind the display card on the dashboard. *Home Assistant theme*: the card takes the same background as the other cards on the dashboard, which follows the Home Assistant theme in use (for example light mode, dark mode or an installed theme), and its text uses the theme's text color. *The color below*: the card always has the color chosen below, whatever the theme, and its text is black or white, whichever has the higher contrast with that color. The graphs keep their black area either way. Default: the color below, black, as on the wall panels.",
                     "card_background_color": "Used only when *The color below* is chosen above. Default: black.",
                     "panel_background": "The background of every wall panel. Wall panels have no Home Assistant theme, so a color is chosen here. The text changes to black or white, whichever has the higher contrast with it, and the graphs keep their black area. Default: black.",
-                    "text_outline": "Draws a thin edge, dark around light text and light around dark text, around text on the display card and every wall panel: the graph labels, the glucose value, LO and HI, and every word drawn in a zone color. The edge adds contrast where such text sits on a similar color, for example light text on a light background or on a pale graph band. Off by default: text is drawn plain.",
+                    "text_outline": "Draws a thin edge, dark around light text and light around dark text, around text on the display card and every wall panel: the graph labels, the glucose value, LO and HI, and every word drawn in a zone color. The edge adds contrast where such text sits on a similar color, for example light text on a light background or on a pale graph band, or dark text on a dark background. Off by default: text is drawn plain.",
                     "flash_no_current_data": "While there is no current reading, the display card and every wall panel show *Sensor warming up*, *Sensor expired* or *No current data* in place of the value. With this setting on, the words fade smoothly from full brightness to about 30% and back, once every 3 seconds, for the first 30 minutes of each episode, then stay still; the status bar's *Sensor expiry passed* fades the same way until a new sensor is recognized. The words never disappear, and their text does not change. Off: both stay still. The display cards also keep both still while the device's reduced-motion setting is on. On by default.",
                     "weekly_pages": "The nine weekly pages of the display card and of every wall panel show the 14-day values at the end of each of the last 26 weeks. They use one of two range sets: the consensus ranges or the custom ranges; the target line of each page follows the chosen set and is labeled *Consensus target* or *Custom goal*, for the display card and every wall panel at the same time, while the dashboard always shows both range sets. This choice is offered only while the optional feature Custom ranges and goals is on and custom ranges or goals are set; otherwise the weekly pages use the consensus ranges.",
                     "regenerate_panel_webhook": "Creates the address from which wall panels read their data; no address exists after setup. Create the first address before the first wall panel is built: the build needs its id. After that, create a new address only if the address may have been exposed, for example in a shared log, backup or screenshot. The moment a new address is created, the earlier one stops working, and every wall panel receives no data until it is built and installed again with the new id (shown at the top of this screen when it is opened again). The steps: Documentation, *Setup*, and the wall panel guide."
-                },
-                "sections": {
-                    "graph_colors": {
-                        "name": "Graph range colors",
-                        "description": "The colors of the range bands in the graphs of the display cards, any wall panels and the dashboard, each drawn at 60% over the graph's black area. By default they are the colors of the CGM Report's glucose profile; the glucose value and everything else in a zone color keep the display colors above.",
-                        "data": {
-                            "band_color_very_low": "Very low",
-                            "band_color_low": "Low",
-                            "band_color_near_low": "In range, below the tight range",
-                            "band_color_tight_range": "Tight range",
-                            "band_color_near_high": "In range, above the tight range",
-                            "band_color_high": "High",
-                            "band_color_very_high": "Very high",
-                            "band_colors_reset": "Restore the default graph colors"
-                        },
-                        "data_description": {
-                            "band_color_very_low": "The band below the very-low limit. Default: dark red.",
-                            "band_color_low": "The band below the low limit, down to the very-low limit. Default: red.",
-                            "band_color_near_low": "The band in range below the tight range. Default: green.",
-                            "band_color_tight_range": "The band of the tight range. Default: light green.",
-                            "band_color_near_high": "The band in range above the tight range. Default: green.",
-                            "band_color_high": "The band above the high limit, up to the very-high limit. Default: yellow.",
-                            "band_color_very_high": "The band above the very-high limit. Default: orange.",
-                            "band_colors_reset": "Returns every graph band to the default colors, those of the CGM Report's glucose profile; the graph colors chosen above are not kept."
-                        }
-                    }
                 }
             },
             "notifications": {

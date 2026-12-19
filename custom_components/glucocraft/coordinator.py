@@ -134,7 +134,7 @@ from .limits import (
 )
 from .maintenance import MaintenanceIssues
 from .regional import Regional, regional_from_settings
-from .settings import GOAL_DEFAULTS, band_colors, known_entry_data, ranges, sensor_limit_conflicts, setting
+from .settings import GOAL_DEFAULTS, known_entry_data, ranges, sensor_limit_conflicts, setting
 
 # The ids of the source notices are defined in source_notices.py. The names this module does not use itself are
 # imported all the same (noqa F401): diagnostics.py and the tests read every one as coordinator.<name>.
@@ -2526,11 +2526,13 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
             # "letter"/"a4"), and each setting as chosen ("auto" or a choice) as <key>_setting
             **self.regional.as_dict(),
             **{f"{k}_setting": v for k, v in self._regional_settings().items()},
-            # the display color of each glucose zone (the user's colors or the default palette): every card and panel
-            # colors the glucose value and everything else that shows a zone by color with these, never with colors of
-            # its own; the range bands of the graphs alone use band_colors (by default the CGM Report's colors)
+            # the range color of each glucose zone (the user's colors or the default palette, the CGM Report's): every
+            # card and panel colors the glucose value, the graphs' range bands and everything else that shows a zone by
+            # color with these, never with colors of its own (one set, so a value has the color of its band).
+            # band_colors is the same set, published only for wall-panel firmware from before the one set of colors, which reads its
+            # band colors there; remove it once no supported firmware reads it
             "zone_colors": self.zone_colors,
-            "band_colors": band_colors(c),
+            "band_colors": self.zone_colors,
             # the backgrounds ("theme" = the Home Assistant theme, or "#RRGGBB") and the text color on each (black or
             # white, whichever contrasts more; None with the theme, whose text color is used); the graphs keep their
             # black area on every background

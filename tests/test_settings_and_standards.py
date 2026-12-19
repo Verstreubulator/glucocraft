@@ -6,8 +6,9 @@ Rules under test:
 - GlucoCraft's own entities are not offered as sources and are rejected; the primary source can be changed in the
   settings.
 - A printer address with a user name or password, a wrong scheme or no host is rejected.
-- The display colors: the default palette (lows red, highs blue), a color per zone in the settings, the colors in
-  use published as "zone_colors" and "zone_color", and the zone word "zone_label" outside the range.
+- The display colors: one set of display colors for the value and the graph bands, by default the CGM Report's
+  time-in-ranges palette, a color per zone in the settings, the colors in use published as "zone_colors" and
+  "zone_color", and the zone word "zone_label" outside the range.
 - The Date format choices are lower case (hassfest) and published as the codes the displays read ("MDY").
 - Every selector option key is a valid translation key; every action selector has its option texts.
 - The settings texts: the custom-ranges statement, "more than" for the time-in-range goal, no product name outside
@@ -158,15 +159,17 @@ def test_printer_address(address, ok):
 
 
 # ------------------------------------------------------------------------------------------------ colors
-def test_default_palette_lows_red_highs_blue():
+def test_default_palette_is_the_cgm_reports():
+    """The time-in-ranges colors of the CGM Report: lows in reds, the in-range zones in greens,
+    highs in amber and orange."""
     assert C.ZONE_COLORS == {
-        "very_low": "#C62828",
-        "low": "#EF5350",
-        "near_low": "#FFC107",
-        "tight_range": "#4CAF50",
-        "near_high": "#FFC107",
-        "high": "#42A5F5",
-        "very_high": "#1565C0",
+        "very_low": "#9B1C1F",
+        "low": "#E5352B",
+        "near_low": "#1F8F45",
+        "tight_range": "#52B964",
+        "near_high": "#1F8F45",
+        "high": "#FCC21B",
+        "very_high": "#F08A4B",
     }
     assert set(C.CONF_ZONE_COLORS.values()) == {f"color_{z}" for z in C.ZONE_COLORS}
 
@@ -174,15 +177,15 @@ def test_default_palette_lows_red_highs_blue():
 def test_zone_colors_follow_the_settings():
     assert C.zone_colors({}) == {z: c.upper() for z, c in C.ZONE_COLORS.items()}
     chosen = C.zone_colors({"color_low": "#ff00aa", "color_high": "blue", "color_very_low": None})
-    assert chosen["low"] == "#FF00AA" and chosen["high"] == "#42A5F5" and chosen["very_low"] == "#C62828"
+    assert chosen["low"] == "#FF00AA" and chosen["high"] == "#FCC21B" and chosen["very_low"] == "#9B1C1F"
 
 
 def test_color_options_round_trip():
-    stored = cf._colors_from_input({"color_low": [255, 0, 170], "color_high": [66, 165, 245]})
+    stored = cf._colors_from_input({"color_low": [255, 0, 170], "color_high": [252, 194, 27]})
     assert stored["color_low"] == "#FF00AA" and stored["color_high"] is None  # the default is not stored
     reset = cf._colors_from_input({"colors_reset": True})
     assert all(reset[k] is None for k in C.CONF_ZONE_COLORS.values())
-    assert fs._hex_to_rgb("#C62828") == [198, 40, 40]
+    assert fs._hex_to_rgb("#9B1C1F") == [155, 28, 31]
     texts = STRINGS["options"]["step"]["displays"]  # Configure > Display card and wall panels
     assert set(texts["data"]) == set(C.CONF_ZONE_COLORS.values()) | {
         "colors_reset",
@@ -196,8 +199,7 @@ def test_color_options_round_trip():
         "weekly_pages",
         "regenerate_panel_webhook",
     }
-    graph = texts["sections"]["graph_colors"]  # the collapsed section Graph range colors
-    assert set(graph["data"]) == set(C.CONF_BAND_COLORS.values()) | {"band_colors_reset"}
+    assert "sections" not in texts  # one set of display colors: no collapsed section Graph range colors
     assert "displays" in STRINGS["options"]["step"]["init"]["menu_options"]
 
 

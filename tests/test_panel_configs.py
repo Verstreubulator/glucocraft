@@ -7,7 +7,9 @@ and check the rules a change could break:
 - every panel accepts firmware uploads only with its encryption key;
 - the bounds checks of the panel files use 64-bit arithmetic, so a large offset cannot wrap around;
 - the value's color, LO / HI included, is GlucoCraft's zone_color (the panels keep no zone palette of their own); the
-  graph bands take GlucoCraft's band colors (band_colors), with the AGP colors as the fallback;
+  graph bands and the limit marks take the same set, GlucoCraft's display colors (zone_colors), with the AGP colors as
+  the fallback, so that a value has the color of the band it lies in; the bands follow the ranges in use, kept while
+  Home Assistant restarts, with their edges by GlucoCraft's zone rule;
 - Outline text: off by default and kept across a restart; the graph labels and the labels in a zone color take the
   1-pixel edge only while it is on (lvgl_compat.h), black around light text and white around dark text;
 - the panels' background and text colors come from GlucoCraft (panel_background, panel_foreground) through one
@@ -45,6 +47,7 @@ repository); without it the tests are skipped. secrets.yaml is never read.
 from __future__ import annotations
 
 import colorsys
+import itertools
 import json
 import math
 import random
@@ -271,7 +274,7 @@ def test_the_logger_level_of_every_panel_is_info(path):
 # ------------------------------------------------------------------------------------------------ colors
 def test_zone_keys_are_glucocrafts_zones_and_the_value_takes_glucocrafts_zone_color():
     """The value's color is GlucoCraft's zone_color, never a panel table; the panels keep GlucoCraft's range colors
-    (zone_colors, with GlucoCraft's default palette until they arrive) only for the graphs' limit marks."""
+    (zone_colors, with GlucoCraft's default palette until they arrive) for the graphs' bands and limit marks."""
     text = read(UNITS_H)
     keys = re.search(r"K\[Z_COUNT\] = \{([^}]*)\}", text).group(1)
     assert re.findall(r'"(\w+)"', keys) == list(ZONE_COLORS)
@@ -283,43 +286,209 @@ def test_zone_keys_are_glucocrafts_zones_and_the_value_takes_glucocrafts_zone_co
     for path in LCD:
         config = read(path)
         assert "attribute: zone_colors" in config and "gcu::set_zone_colors(x.c_str())" in config, path.stem
-        # the value: GlucoCraft's zone_color of the reading, never the table
-        assert "gcu::zone_color(" not in config, path.stem
+        # the value: GlucoCraft's zone_color of the reading, never the table, which only the bands read (the limit
+        # marks read it in glucocraft_panel_binary.h)
+        assert config.count("gcu::zone_color(") == config.count("gcu::zone_color(z)") == 2, path.stem
 
 
-# The graph bands' default colors (the CGM Report's AGP colors): const.BAND_COLORS, which
-# tests/test_accessibility_checks.py holds to the build contract
-BAND_DEFAULTS = {zone: color.upper() for zone, color in glucocraft_const.BAND_COLORS.items()}
-
-
-def test_default_band_colors_are_the_agp_colors():
+def test_one_default_set_of_range_colors_the_agp_colors():
+    """One default set of seven colors for the value, the bands and the limit marks: the CGM
+    Report's AGP colors, written out by hand, which are const.ZONE_COLORS; no second table for the bands."""
     text = read(UNITS_H)
-    m = re.search(r"DEFAULT_BAND_COLORS\[Z_COUNT\] = \{([^}]*)\}", text)
-    panel = [int(x, 16) for x in re.findall(r"0x([0-9A-Fa-f]{6})", m.group(1))]
-    assert panel == [int(BAND_DEFAULTS[z][1:], 16) for z in ZONE_COLORS]
+    m = re.search(r"DEFAULT_ZONE_COLORS\[Z_COUNT\] = \{([^}]*)\}", text)
+    assert re.findall(r"0x([0-9A-Fa-f]{6})", m.group(1)) == [
+        "9B1C1F",
+        "E5352B",
+        "1F8F45",
+        "52B964",
+        "1F8F45",
+        "FCC21B",
+        "F08A4B",
+    ]
+    assert [f"#{x.upper()}" for x in re.findall(r"0x([0-9A-Fa-f]{6})", m.group(1))] == list(ZONE_COLORS.values())
+    for retired in ("DEFAULT_BAND_COLORS", "band_table", "band_color(", "set_band_colors"):
+        assert retired not in text, retired
 
 
 @pytest.mark.parametrize("path", LCD, ids=lambda p: p.stem)
-def test_graph_bands_use_the_published_band_colors(path):
+def test_graph_bands_take_the_range_colors_of_the_value(path):
+    """The bands behind the 6-hour graph and the period graphs are filled with gcu::zone_color, the table read from
+    zone_colors, the set whose zone_color the value takes; the band_colors attribute (a copy for older firmware) is not
+    read, and no band table has a fixed color."""
     text = read(path)
-    assert "attribute: band_colors" in text and "gcu::set_band_colors(x.c_str())" in text
-    # no band table with a fixed color, and none with the zone colors
-    assert not re.search(r"\{[^{}\n]*,\s*0x(?:C62828|EF5350|FFC107|4CAF50|42A5F5|1565C0)\}", text)
-    assert text.count("gcu::band_color(gcu::Z_VERY_LOW)") == 2
-    assert "gcu::zone_color(gcu::" not in text
+    assert "attribute: zone_colors" in text and "gcu::set_zone_colors(x.c_str())" in text
+    assert "attribute: band_colors" not in text and "set_band_colors" not in text and "band_color(" not in text
+    old, agp = "C62828|EF5350|FFC107|4CAF50|42A5F5|1565C0", "9B1C1F|E5352B|1F8F45|52B964|FCC21B|F08A4B"
+    assert not re.search(rf"\{{[^{{}}\n]*,\s*0x(?:{old}|{agp})\}}", text)
+    assert text.count("lv_color_hex(gcu::zone_color(z)), 153);  // 60 % over black, = the display card") == 2
+    assert text.count("gcu::band_rows(") == 2  # the 6-hour graph and the period graphs
+    assert "gcu::zone_color(gcu::" not in text  # the value never takes a table color
+
+
+@pytest.mark.parametrize("path", LCD, ids=lambda p: p.stem)
+def test_the_bands_and_the_line_share_one_mapping(path):
+    """The data line and the bands map a value to a row with the same function (gc_units.h graph_row), so that a value
+    exactly at a limit is drawn on its own zone's band."""
+    text = read(path)
+    six = block(text, "  - id: draw_glucose_graph\n", "\n  - id: ")
+    assert "return gcu::graph_row(glucose_val, glucose_min, glucose_max, canvas_height);" in six
+    assert "gcu::band_rows(glucose_min, glucose_max, canvas_height, band_top, band_bottom);" in six
+    period = block(text, "  - id: draw_period_graphs\n", "\n  - id: ")
+    assert (
+        "return gcu::graph_row(v, gmin, gmax, CH);" in period
+        and "gcu::band_rows(gmin, gmax, CH, top, bottom);" in period
+    )
+
+
+def _band_rows(r: dict, gmin: float, gmax: float, h: int) -> dict[str, tuple[int, int]]:
+    """gc_units.h graph_row and band_rows, line by line: the rows [top, bottom) of each zone's band."""
+
+    def row(v):
+        v = min(max(v, gmin), gmax)
+        y = h - int((v - gmin) / (gmax - gmin) * h)
+        return 0 if y < 0 else (h - 1 if y >= h else y)
+
+    def upper(v):
+        return h if v < gmin else row(v)
+
+    def lower(v):
+        return 0 if v > gmax else row(v) + 1
+
+    e = [0, upper(r["very_high"]), upper(r["high"]), upper(r["tight_high"]), lower(r["tight_low"]), lower(r["low"])]
+    e += [lower(r["very_low"]), h]
+    for i in range(1, 8):
+        e[i] = max(min(e[i], h), e[i - 1])
+    order = ("very_high", "high", "near_high", "tight_range", "near_low", "low", "very_low")
+    return {zone: (e[i], e[i + 1]) for i, zone in enumerate(order)}
+
+
+def _zone_of(v: float, r: dict) -> str:
+    """coordinator.glucose_zone: exactly at a lower limit the zone above, exactly at an upper limit the zone below."""
+    if v < r["very_low"]:
+        return "very_low"
+    if v < r["low"]:
+        return "low"
+    if v < r["tight_low"]:
+        return "near_low"
+    if v <= r["tight_high"]:
+        return "tight_range"
+    if v <= r["high"]:
+        return "near_high"
+    return "high" if v <= r["very_high"] else "very_high"
+
+
+def test_the_band_rows_are_written_as_tested():
+    """_band_rows below is gc_units.h band_rows: the same edges, upper limits (very high, high, tight high) as the
+    first row of the band below them and lower limits (tight low, low, very low) as the last row of the band above,
+    each held to the canvas and never upside down."""
+    text = read(UNITS_H)
+    rows = block(text, "inline void band_rows(", "\n}\n")
+    assert "auto upper = [&](float v) { return v < gmin ? h : graph_row(v, gmin, gmax, h); };" in rows
+    assert "auto lower = [&](float v) { return v > gmax ? 0 : graph_row(v, gmin, gmax, h) + 1; };" in rows
+    edges = re.findall(r"(upper|lower)\(range_limit\((R_\w+)\)\)", rows)
+    assert edges == [
+        ("upper", "R_VERY_HIGH"),
+        ("upper", "R_HIGH"),
+        ("upper", "R_TIGHT_HIGH"),
+        ("lower", "R_TIGHT_LOW"),
+        ("lower", "R_LOW"),
+        ("lower", "R_VERY_LOW"),
+    ]
+    assert "if (e[i] > h) e[i] = h;" in rows and "if (e[i] < e[i - 1]) e[i] = e[i - 1];" in rows
+    assert "const int z = Z_VERY_HIGH - i;" in rows
+    row = block(text, "inline int graph_row(", "\n}\n")
+    assert "const int y = h - (int) (((v - gmin) / (gmax - gmin)) * (float) h);" in row
+    assert "return y < 0 ? 0 : (y >= h ? h - 1 : y);" in row
+
+
+CONSENSUS_LIMITS = {"very_low": 54, "low": 70, "tight_low": 70, "tight_high": 140, "high": 180, "very_high": 250}
+
+
+@pytest.mark.parametrize(
+    "r",
+    [
+        CONSENSUS_LIMITS,
+        {"very_low": 60, "low": 75, "tight_low": 85, "tight_high": 130, "high": 170, "very_high": 230},  # custom
+    ],
+)
+@pytest.mark.parametrize("scale", [(40.0, 300.0, 173), (40.0, 260.0, 240), (50.0, 400.0, 100), (63.0, 211.0, 118)])
+def test_a_value_at_a_limit_lies_on_its_zones_band(r, scale):
+    """The panels' bands (as _band_rows computes them) cover the canvas without overlap, and the row of a value exactly
+    at a limit (graph_row) lies in the band of the value's zone, the band that has the value's color. By hand, the
+    consensus ranges on 40 to 300 mg/dL over 173 rows: 250 -> row 173 - int(210 / 260 * 173) = 34, 180 -> 80,
+    140 -> 107, 70 -> 154, 54 -> 164; the edges 0 | 34 | 80 | 107 | 155 | 155 | 165 | 173, so 140 (row 107) and 70
+    (row 154) lie in the tight range band [107, 155), 54 (row 164) in the low band [155, 165), and the in-range band
+    below the tight range is empty (the low and tight-low limits are both 70)."""
+    assert _band_rows(CONSENSUS_LIMITS, 40.0, 300.0, 173) == {
+        "very_high": (0, 34),
+        "high": (34, 80),
+        "near_high": (80, 107),
+        "tight_range": (107, 155),
+        "near_low": (155, 155),
+        "low": (155, 165),
+        "very_low": (165, 173),
+    }
+    gmin, gmax, h = scale
+    bands = _band_rows(r, gmin, gmax, h)
+    spans = sorted(bands.values())
+    assert spans[0][0] == 0 and spans[-1][1] == h and all(a[1] == b[0] for a, b in itertools.pairwise(spans))
+    for value in r.values():
+        if not gmin < value < gmax:
+            continue
+        y = h - int((value - gmin) / (gmax - gmin) * h)
+        holding = [zone for zone, (top, bottom) in bands.items() if top <= y < bottom]
+        assert holding == [_zone_of(value, r)], (value, y, bands)
+
+
+def test_the_ranges_in_use_are_kept_while_home_assistant_restarts():
+    """gc_units.h set_range_limit keeps the last limit for an unavailable value (NaN), for 0 and below and above the
+    panels' glucose maximum, and reports a change only when the limit changed; before any limit arrives the consensus
+    ranges apply."""
+    text = read(UNITS_H)
+    assert "static float t[R_COUNT] = {54.0f, 70.0f, 70.0f, 140.0f, 180.0f, 250.0f};" in text
+    keep = block(text, "inline bool set_range_limit(", "\n}\n")
+    assert "if (r < 0 || r >= R_COUNT || std::isnan(x) || x <= 0.0f || x > (float) GLU_MAX) return false;" in keep
+    assert "if (fabsf(x - range_table()[r]) < 0.001f) return false;" in keep
+
+
+@pytest.mark.parametrize("path", LCD, ids=lambda p: p.stem)
+def test_a_change_of_the_ranges_or_the_colors_redraws_the_bands(path):
+    """The six limits (binary_sensor.glucocraft_using_custom_ranges) and zone_colors each run redraw_bands after a
+    change once the screen is up; redraw_bands waits for the last of several values (mode: restart) and redraws the
+    6-hour graph and the period graphs."""
+    text = read(path)
+    for limit, name in (
+        ("very_low", "R_VERY_LOW"),
+        ("low", "R_LOW"),
+        ("tight_low", "R_TIGHT_LOW"),
+        ("tight_high", "R_TIGHT_HIGH"),
+        ("high", "R_HIGH"),
+        ("very_high", "R_VERY_HIGH"),
+    ):
+        part = block(text, f"    attribute: range_{limit}\n", "  - platform: ")
+        assert (
+            f"lambda: 'return gcu::set_range_limit(gcu::{name}, x) && id(boot_sequence_complete) && "
+            "!id(loading_mode_active);'" in part
+        ), limit
+        assert "- script.execute: redraw_bands" in part, limit
+    colors = block(text, "    attribute: zone_colors\n", "  - platform: ")
+    assert "- script.execute: redraw_bands" in colors
+    redraw = block(text, "  - id: redraw_bands\n", "\n\n")
+    assert "mode: restart" in redraw
+    assert redraw.index("script.execute: draw_glucose_graph") < redraw.index("script.execute: draw_period_graphs")
 
 
 @pytest.mark.parametrize("path", LCD, ids=lambda p: p.stem)
 def test_a_limit_reading_takes_glucocrafts_zone_color(path):
     """LO / HI in GlucoCraft's zone color like every value (a LO reading is always very low, a HI reading always very
-    high): the panel keeps no color of its own for a limit reading; the range colors it reads (zone_colors) serve only
-    the graphs' limit marks."""
+    high): the panel keeps no color of its own for a limit reading; the display colors it reads (zone_colors, the same
+    set) serve the graphs' bands and limit marks, which a change redraws."""
     text = read(path)
     update = block(text, "  - id: update_glucose_display\n", "\n  - id: ")
     assert "id(global_glucose_color) = (int) strtol(zc.c_str() + 1, nullptr, 16);" in update
     assert "zone_color(" not in update and "limit_color" not in text
     colors = block(text, "    id: ha_zone_colors\n", "\n  - platform: ")
-    assert "gcu::set_zone_colors(x.c_str())" in colors and "- script.execute: redraw_all" in colors
+    assert "gcu::set_zone_colors(x.c_str())" in colors and "- script.execute: redraw_bands" in colors
 
 
 # ------------------------------------------------------------------------------------------------ Outline text
@@ -2214,9 +2383,10 @@ def test_limit_stretches_are_marked_at_the_graphs_edge(path):
     assert "if (gc_crosses_run(runs, n_runs, slot_t(i), slot_t(j + 1) - 1)) continue;" in period
     assert period.count("marks(cv);   // the limit stretches' marks at the edge") == 6
     marks = block(read(BINARY_H), "static void gc_draw_limit_marks(", "\n}\n")
-    # in the very-low / very-high range color (the value's colors at LO / HI), as on the display card
+    # in the very-low / very-high range color (the value's colors at LO / HI, and the colors of the very-low and
+    # very-high bands: one set), as on the display card
     assert "gcu::zone_color(gcu::Z_VERY_LOW)" in marks and "gcu::zone_color(gcu::Z_VERY_HIGH)" in marks
-    assert "band_color" not in marks
+    assert "band_color" not in read(BINARY_H)  # no second set of colors
     assert "gct::" not in marks and "lvc_draw_text" not in marks  # no letters
 
 

@@ -57,14 +57,18 @@ and attributes, and the user documentation. They sit beside `ACCESSIBILITY.md`.
     Goals*, *Custom goal* (weekly pages). "Personal" and "Your goal" are not used in user-facing text; internal keys
     stay `personal`. Consensus values and custom values are never swapped or mixed: *Consensus target* for a cited
     target, *Custom goal* for a value from the settings.
-    **Display colors and the zone word.** The default display palette shows lows in red and highs in blue (very low
-    #C62828, low #EF5350, in range #FFC107, tight range #4CAF50, high #42A5F5, very high #1565C0); users can change each
-    color (settings screen *Display card and wall panels*), and GlucoCraft publishes the colors in use (`zone_colors`).
-    The range bands of the graphs have seven colors of their own, the *graph range colors* (the name of the settings
-    section; user texts never say "graph band colors"), by default the colors of the CGM Report's glucose profile
-    (`band_colors`). Color is never the only cue: every glucose value on the display cards and panels carries its
-    zone word under the value, in every setting, in sentence case: "Very low", "Low", "In range", "Tight range", "High",
-    "Very high". The CGM Report keeps the colors of the published report examples (red for lows).
+    **Range colors and the zone word.** One set of seven range colors colors the glucose value, the range bands of the
+    graphs and everything else that shows a zone by color, so that a value always has the color of the band it lies in.
+    The default is the time-in-ranges colors of the CGM Report: very low #9B1C1F (dark red), low #E5352B (red), in
+    range #1F8F45 (green), tight range #52B964 (light green), high #FCC21B (yellow), very high #F08A4B (orange). User
+    texts name these colors "the time-in-ranges colors of the CGM Report", never "AGP colors" (rule 19). Users can
+    change each color (settings screen *Display card and wall panels*), and GlucoCraft publishes the colors in use
+    (`zone_colors`). Contrast is stated as a measured fact ("Very low on black: 2.5:1, below the 3:1 minimum for large
+    text"), never as a warning of danger, with what raises it (a lighter background, *Outline text*, the user's own
+    colors). Where a range color resembles a status color (yellow high and the status amber, red low and the status
+    red), the color keys name both meanings. Color is never the only cue: every glucose value on the display cards and
+    panels carries its zone word under the value, in every setting, in sentence case: "Very low", "Low", "In range",
+    "Tight range", "High", "Very high". The CGM Report always keeps its default colors, whatever the settings.
 11. **Numbers and units.** Glucose in the display unit: mg/dL as whole numbers, mmol/L with one decimal; halves are
     rounded away from zero. The consensus thresholds are written as published in both units: 54 / 70 / 140 / 180 /
     250 mg/dL = 3.0 / 3.9 / 7.8 / 10.0 / 13.9 mmol/L. **Exception, notification bodies:** the body of a notification

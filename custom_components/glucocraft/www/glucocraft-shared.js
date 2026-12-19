@@ -20,7 +20,7 @@
  * contrast.py); tests/test_card_shared_copies.py, test_frontend_consistency.py (gap rule), test_accessibility.py
  * (spoken text) and test_panel_contrast_rule.py (contrast) compare them.
  */
-const GCSHARED_VERSION = "0.0.1";
+const GCSHARED_VERSION = "0.0.2";
 
 if (!globalThis.glucocraftShared) {
   const gcT = (key, params) => globalThis.glucocraftI18n.t(key, params);
@@ -501,6 +501,28 @@ if (!globalThis.glucocraftShared) {
     return out;
   };
   /**
+   * Return the seven range bands of a graph: [[y0, y1, zone], ...] from the top, each band from y0 to y1 (y1 > y0; a
+   * band with no height is left out); together they cover the graph from 0 to h without overlap.
+   *
+   * The edges follow GlucoCraft's zone rule (coordinator.glucose_zone): a value exactly at a lower limit (very low, low,
+   * tight low) belongs to the zone above it, a value exactly at an upper limit (tight high, high, very high) to the
+   * zone below it. The data line (2 px wide, centered on yOf(value)) of a value exactly at a limit therefore lies wholly
+   * in the band of its zone: each edge is drawn BAND_EDGE px from the limit's y, on the side of the other zone. So the
+   * band behind a value has the color of the value's zone (zone_color) at every limit. r: the limits { very_low, low,
+   * tight_low, tight_high, high, very_high } in the graph's own unit, exact (never rounded to the display step, so that
+   * they are converted as the line's values are); yOf: value -> y (larger values higher, y from 0 at the top); h: the
+   * graph's height.
+   */
+  const BAND_EDGE = 1;
+  const gcRangeBands = (r, yOf, h) => {
+    const above = (limit) => yOf(limit) - BAND_EDGE, below = (limit) => yOf(limit) + BAND_EDGE;
+    return [[0, above(r.very_high), "very_high"], [above(r.very_high), above(r.high), "high"],
+      [above(r.high), above(r.tight_high), "near_high"], [above(r.tight_high), below(r.tight_low), "tight_range"],
+      [below(r.tight_low), below(r.low), "near_low"], [below(r.low), below(r.very_low), "low"],
+      [below(r.very_low), h, "very_low"]]
+      .map(([a, b, zone]) => [Math.max(a, 0), Math.min(b, h), zone]).filter(([a, b]) => b > a);
+  };
+  /**
    * Return the marks of the readings at the sensor's limit (LO / HI) on a graph: { shapes, labels }.
    *
    * A reading at the sensor's limit has no value, so the graph's line breaks there; instead, a row of small marks runs
@@ -556,15 +578,15 @@ if (!globalThis.glucocraftShared) {
       unit: hours ? "hours" : "days", count: Math.max(1, Math.round(seconds / (hours ? 3600 : 86400))) };
   };
 
-  // Two sets of seven colors by zone name, each published by GlucoCraft on sensor.glucocraft_configuration (the user's
-  // own colors or the default palette): zone_colors, the range colors (the glucose value, LO / HI and everything else
-  // that names a zone by color), and band_colors, the graph range colors (the range bands of the graphs, 60 % over the
-  // graph's black; their default is the time-in-ranges colors of the CGM Report, the AGP report colors, HealthPartners
-  // Institute International Diabetes Center, 2024). The defaults (const.ZONE_COLORS, const.BAND_COLORS) are used only
-  // until the attributes arrive, and for any zone whose published color is not a valid "#RRGGBB" value.
-  const ZONE_DEFAULT = { very_low: "#C62828", low: "#EF5350", near_low: "#FFC107", tight_range: "#4CAF50",
-    near_high: "#FFC107", high: "#42A5F5", very_high: "#1565C0" };
-  const BAND_DEFAULT = { very_low: "#9B1C1F", low: "#E5352B", near_low: "#1F8F45", tight_range: "#52B964",
+  // One set of seven colors by zone name, published by GlucoCraft on sensor.glucocraft_configuration as zone_colors (the
+  // user's own colors or the default palette) and used for everything that names a zone by color: the glucose value
+  // (whose color, zone_color, GlucoCraft takes from the same set), LO / HI, the limit marks and the range bands of the
+  // graphs (60 % over the graph's black), so that a value always has the color of the band it is drawn in. The default
+  // is the time-in-ranges colors of the CGM Report, the AGP report colors (HealthPartners Institute International
+  // Diabetes Center, 2024; const.ZONE_COLORS), used only until the attribute arrives and for any zone whose published
+  // color is not a valid "#RRGGBB" value. Contrast on the card's background comes from the background the user
+  // chooses (the settings measure it): no lighter or darker shade is made for the value.
+  const ZONE_DEFAULT = { very_low: "#9B1C1F", low: "#E5352B", near_low: "#1F8F45", tight_range: "#52B964",
     near_high: "#1F8F45", high: "#FCC21B", very_high: "#F08A4B" };
   // a set of zone colors from a published { zone: "#RRGGBB" } attribute, the defaults for a missing or invalid color
   const gcPalette = (defaults, published) => {
@@ -779,7 +801,7 @@ if (!globalThis.glucocraftShared) {
     setTimeZone, zoneParts, zoneHourStart, zoneTime, zoneDate, sameZoneDay,
     p2, clock, hour, clockStr, hourLabel, monthName, weekdayName, dayMonth, numDate, esc, unesc, gcPlainClick, gcNavigate,
     gcSpeakNumber, gcSpeakUnit, gcSpeak, gcSpeakA1c, gcSpeakAge, gcSpeakTrend, gcSpeakLimit, gcLimitDuration, gcLimitParts, gcLimitSaid, gcSpeakText, gcRender, gcFocusKey, gcRefocus,
-    GAP_WINDOW, gcGapThreshold, gcGapThrAt, gcGaps, gcGapIn, gcRunIn, first, gcFit, gcGridStep, gcRangeAreas, LIMIT_MARK, gcLimitMarks, ZONE_DEFAULT, BAND_DEFAULT,
+    GAP_WINDOW, gcGapThreshold, gcGapThrAt, gcGaps, gcGapIn, gcRunIn, first, gcFit, gcGridStep, gcRangeAreas, gcRangeBands, LIMIT_MARK, gcLimitMarks, ZONE_DEFAULT,
     gcPalette, gcContrast,
     gcOnColor, css, parseGlu2, gcFile, gcFileFailed, gcNewFailure,
   });

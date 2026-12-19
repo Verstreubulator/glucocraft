@@ -252,8 +252,10 @@ reading under it ("Last reading: 64 mg/dL" and when it was taken), never in the 
 that restarted without Home Assistant shows "---" in gray in the value's place. The reading is saved
 at most every 10 minutes, so the reading kept can be up to about 10 minutes older than the last reading shown. Every panel keeps
 the last time zone received from Home Assistant, its background and text colors, and the settings *Outline text*,
-*Fade the words when there is no current reading* and *Trend shown as*; the graph range colors are the defaults after a
-restart until Home Assistant sends them. The full data file is downloaded at start, every hour and about 15 seconds after a change of the display unit, the
+*Fade the words when there is no current reading* and *Trend shown as*; the range colors are the defaults after a
+restart until Home Assistant sends them. While Home Assistant restarts, a running panel keeps the last ranges and colors
+it received; the consensus ranges apply only after a start of the panel, until the first ranges arrive.
+The full data file is downloaded at start, every hour and about 15 seconds after a change of the display unit, the
 A1C and GMI unit, the ranges, the goals or the weekly pages' range set; the recent-readings file every 5 minutes; a gap
 that the panel missed is filled once GlucoCraft has the readings.
 
@@ -543,7 +545,9 @@ configuration, and how to update the C6 once.
 - **Wi-Fi through a second chip.** Wi-Fi runs on the board's own ESP32-C6, which is linked to the ESP32-P4 inside the
   board (`esp32_hosted` in ESPHome, with `use_psram: true`, without which the panel does not start). The ESP32-C6 runs
   its own firmware (esp_hosted), which should be the same version as the host library that ESPHome builds into the
-  panel (esp_hosted 2.12.13, the host library of ESPHome 2026.10.0 and 2026.10.1; the panel's start-up log names both versions).
+  panel (esp_hosted 2.12.13, the host library of ESPHome 2026.10.0 and 2026.10.1; 3.1.0 with ESPHome 2026.12.1; the
+  panel's start-up log names both versions). A test panel built with ESPHome 2026.12.1 ran with its ESP32-C6 still on
+  2.12.13.
 
 ### The fault
 
@@ -603,7 +607,8 @@ update entity, because it would make the panel contact the internet (see *Local 
    the install ends with the message "Failed to activate OTA" although it worked: that firmware restarts the
    ESP32-C6 by itself instead of answering.
 5. **Confirm the version.** After the restart, *Wi-Fi Co-processor Firmware* shows the version of the host library
-   that the panel's ESPHome release builds in, which its start-up log names (2.12.13 with ESPHome 2026.10.0 and 2026.10.1).
+   that the panel's ESPHome release builds in, which its start-up log names (2.12.13 with ESPHome 2026.10.0 and 2026.10.1,
+   3.1.0 with 2026.12.1).
 6. **Remove the entity again.** Delete the lines of step 2 from `glucocraft-starter.yaml`, build and flash once more.
    Home Assistant may keep the removed entity as unavailable; it can be deleted in its settings.
 
@@ -687,13 +692,17 @@ The colors are set in GlucoCraft, on the settings screen **Display card and wall
 services > GlucoCraft > Configure), and apply to every panel at once; the panel keeps the background and text colors
 received last across a restart.
 
-- **Display colors:** one color for each of the seven zones (very low, low, in range below the tight range, tight range,
-  in range above the tight range, high, very high), used for the glucose value and LO / HI. The default palette shows
-  lows in red and highs in blue (very low #C62828, low #EF5350, in range #FFC107, tight range #4CAF50, high #42A5F5,
-  very high #1565C0); *Restore the default palette* returns to it.
-- **Graph range colors:** seven colors for the range bands of the graphs, by default the colors of the CGM Report's
-  glucose profile, drawn at 60% over the graph's near-black area (#0A0A0A); *Restore the default graph colors*
-  returns to them.
+- **Range colors:** one color for each of the seven zones (very low, low, in range below the tight range, tight range,
+  in range above the tight range, high, very high), one set for the glucose value, LO / HI, the range bands of the
+  graphs (drawn at 60% over the graph's near-black area, #0A0A0A) and the marks of readings at the sensor's limit, so
+  that a value always has the color of the band it lies in. The default is the time-in-ranges colors of the CGM Report:
+  very low #9B1C1F (dark red), low #E5352B (red), in range #1F8F45 (green), tight range #52B964 (light green), high
+  #FCC21B (yellow), very high #F08A4B (orange); *Restore the default palette* returns to it. A graph range color
+  chosen in an earlier version, when the graph bands had colors of their own, is carried over into this set and also
+  colors that zone's glucose value; where a display color was chosen for the same zone as well, the graph color is
+  kept. A change of the ranges or the colors redraws the bands about a second after the last value arrives. The band
+  edges follow GlucoCraft's zone rule: a value exactly at a lower limit belongs to the zone above it and a value exactly
+  at an upper limit to the zone below it, so the band behind a value at a limit has the value's color.
 - **Wall panel background color:** the background of every panel, black by default. The page text, the clock, the
   labels and the status words are black or white, whichever contrasts more with the background; one of the two always
   reaches at least 4.58:1. The graphs keep their black area, white line and white labels on every background, and the
@@ -704,8 +713,10 @@ received last across a restart.
 - **Contrast note:** the screen measures the saved colors on the chosen background and states either "All colors meet
   the minimum contrast on this background." (or "on both backgrounds", "on the wall panel background", by the
   backgrounds measured) or the colors below the minimum (3:1 for the large glucose value, 4.5:1
-  for text). It also measures the white graph labels on each band color; with the default band colors it lists the
-  amber high band (4.1:1; 4.11:1 unrounded, the note rounds down). The note changes no color; the chosen colors are
+  for text). With the default colors on the default black background it lists the very-low glucose value (2.5:1;
+  2.58:1 unrounded, the note rounds down): a lighter background, *Outline text* or a color of one's own raises the
+  contrast, and the zone word names the zone. It also measures the white graph labels on each range color as drawn in
+  the bands; with the default colors it lists the yellow high band (4.1:1; 4.11:1 unrounded). The note changes no color; the chosen colors are
   always used.
 
 Color is never the only cue: the zone word under the value names the zone in every setting, the status bar

@@ -238,11 +238,12 @@ inline const char *limit_text(int lim) {
   return t == 1 ? gct::value_lo : gct::value_hi;
 }
 // =============================================================================
-// The seven glucose zones, in the order of GlucoCraft's zone mappings (const.py ZONES). The color of the current
-// value, LO / HI included, is GlucoCraft's zone_color attribute of the Last glucose reading sensor (a LO reading is
-// always very low and a HI reading always very high); the panels keep no zone palette for the value (only the graphs'
-// limit marks use the published zone_colors, below). A mapping
-// attribute (band_colors, below) reaches an ESPHome device as its Python text, for example
+// The seven glucose zones, in the order of GlucoCraft's zone mappings (const.py ZONES). GlucoCraft has ONE set of
+// seven range colors (below): the current value, LO / HI included, takes GlucoCraft's zone_color attribute of the
+// Last glucose reading sensor (a LO reading is always very low and a HI reading always very high), and the graph
+// bands and the graphs' limit marks take the same colors from the zone_colors attribute, so that the value always
+// has the color of the band it falls in. A mapping attribute (zone_colors) reaches an ESPHome device as its Python
+// text, for example
 //   {'very_low': '#9B1C1F', 'low': '#E5352B', 'near_low': '#1F8F45', 'tight_range': '#52B964', ...}
 // =============================================================================
 enum Zone { Z_VERY_LOW = 0, Z_LOW, Z_NEAR_LOW, Z_TIGHT, Z_NEAR_HIGH, Z_HIGH, Z_VERY_HIGH, Z_COUNT };
@@ -329,7 +330,7 @@ inline int parse_hex_color(const char *p) {
   }
   return v;
 }
-// Reads a mapping attribute zone -> "#RRGGBB" (zone_colors, band_colors) into table, in the order of the Zone values.
+// Reads a mapping attribute zone -> "#RRGGBB" (zone_colors) into table, in the order of the Zone values.
 // Each key is looked up with its quotes ('low' or "low"), so "low" never matches "very_low" or "near_low"; its color
 // is the first "#RRGGBB" after the key. A key that is missing or has no valid color keeps its current color ("None"
 // or "unavailable" while Home Assistant restarts changes nothing). Returns true when any color changed, so the
@@ -359,31 +360,16 @@ inline bool read_zone_map(const char *s, int *table) {
 }
 
 // =============================================================================
-// Graph range colors. GlucoCraft publishes the colors of the graph bands (its graph range color settings) as the
-// configuration sensor's attribute band_colors, in the same form as zone_colors. The bands behind every graph (60 %
-// over the graph's black) take their colors from there; the value, LO / HI included, keeps GlucoCraft's zone color.
-// Until the attribute arrives (and with a GlucoCraft version that does not send it) the panels use GlucoCraft's
-// default below: the colors of the CGM Report's ambulatory glucose profile (AGP; const.py BAND_COLORS), with one
-// color for the range outside the tight range, above it and below it.
+// Range colors: GlucoCraft's ONE set of seven colors, for the value and for the graphs. GlucoCraft publishes it as the
+// configuration sensor's attribute zone_colors (the user's colors, or its default); the bands behind every
+// graph (60 % over the graph's black) and the marks of a stretch of readings at the sensor's limit (LO / HI, in the
+// very-low / very-high color, glucocraft_panel_binary.h gc_draw_limit_marks) take their colors from it. The value
+// itself, LO / HI included, takes the same set's color through GlucoCraft's zone_color of the Last glucose reading
+// sensor (above), never this table. Until the attribute arrives (after every start: the colors are not kept in
+// flash) the panels use GlucoCraft's default below: the colors of the CGM Report's ambulatory glucose profile (AGP;
+// const.py ZONE_COLORS), with one color for the range outside the tight range, above it and below it.
 // =============================================================================
-constexpr int DEFAULT_BAND_COLORS[Z_COUNT] = {0x9B1C1F, 0xE5352B, 0x1F8F45, 0x52B964, 0x1F8F45, 0xFCC21B, 0xF08A4B};
-inline int *band_table() {
-  static int t[Z_COUNT] = {DEFAULT_BAND_COLORS[0], DEFAULT_BAND_COLORS[1], DEFAULT_BAND_COLORS[2], DEFAULT_BAND_COLORS[3],
-                           DEFAULT_BAND_COLORS[4], DEFAULT_BAND_COLORS[5], DEFAULT_BAND_COLORS[6]};
-  return t;
-}
-inline int band_color(int z) { return (z >= 0 && z < Z_COUNT) ? band_table()[z] : 0x888888; }
-// the band_colors attribute
-inline bool set_band_colors(const char *s) { return read_zone_map(s, band_table()); }
-
-// =============================================================================
-// Range colors for the graphs' limit marks. The marks of a stretch of readings at the sensor's limit (LO / HI) are
-// drawn in the very-low / very-high range color, the color the value has at LO / HI, as on the display card. GlucoCraft
-// publishes its range colors as the configuration sensor's attribute zone_colors; until it arrives (and with a
-// GlucoCraft version that does not send it) the panels use GlucoCraft's default palette below (const.py ZONE_COLORS).
-// The value itself always takes GlucoCraft's zone_color of the Last glucose reading sensor (above), never this table.
-// =============================================================================
-constexpr int DEFAULT_ZONE_COLORS[Z_COUNT] = {0xC62828, 0xEF5350, 0xFFC107, 0x4CAF50, 0xFFC107, 0x42A5F5, 0x1565C0};
+constexpr int DEFAULT_ZONE_COLORS[Z_COUNT] = {0x9B1C1F, 0xE5352B, 0x1F8F45, 0x52B964, 0x1F8F45, 0xFCC21B, 0xF08A4B};
 inline int *zone_table() {
   static int t[Z_COUNT] = {DEFAULT_ZONE_COLORS[0], DEFAULT_ZONE_COLORS[1], DEFAULT_ZONE_COLORS[2], DEFAULT_ZONE_COLORS[3],
                            DEFAULT_ZONE_COLORS[4], DEFAULT_ZONE_COLORS[5], DEFAULT_ZONE_COLORS[6]};
@@ -392,6 +378,71 @@ inline int *zone_table() {
 inline int zone_color(int z) { return (z >= 0 && z < Z_COUNT) ? zone_table()[z] : 0x888888; }
 // the zone_colors attribute
 inline bool set_zone_colors(const char *s) { return read_zone_map(s, zone_table()); }
+
+// =============================================================================
+// The ranges in use (mg/dL): the six limits GlucoCraft sends as attributes of binary_sensor.glucocraft_using_custom_ranges
+// (range_very_low, range_low, range_tight_low, range_tight_high, range_high, range_very_high; the custom ranges while
+// Custom ranges and goals is on, else the consensus ranges). The last limits received are kept while Home Assistant
+// restarts or GlucoCraft reloads (the attributes are unavailable then), as the value keeps its last zone color and the
+// display card its last ranges, so that the bands never jump to other limits and away from the value's color. Only
+// before any limit was received since the start (the limits are not kept in flash) the consensus ranges below apply.
+// =============================================================================
+enum RangeLimit { R_VERY_LOW = 0, R_LOW, R_TIGHT_LOW, R_TIGHT_HIGH, R_HIGH, R_VERY_HIGH, R_COUNT };
+inline float *range_table() {
+  static float t[R_COUNT] = {54.0f, 70.0f, 70.0f, 140.0f, 180.0f, 250.0f};   // the consensus ranges (Battelino 2019, 2023)
+  return t;
+}
+inline float range_limit(int r) { return (r >= 0 && r < R_COUNT) ? range_table()[r] : NAN; }
+// a limit's attribute value: NaN (unavailable, "None") or not above 0 keeps the last limit. Returns true when the limit
+// changed, so the caller redraws the bands.
+inline bool set_range_limit(int r, float x) {
+  if (r < 0 || r >= R_COUNT || std::isnan(x) || x <= 0.0f || x > (float) GLU_MAX) return false;
+  if (fabsf(x - range_table()[r]) < 0.001f) return false;
+  range_table()[r] = x;
+  return true;
+}
+
+// =============================================================================
+// Graph rows. Every graph maps a glucose value v to a pixel row y of a canvas h rows high whose scale runs from gmin
+// (bottom) to gmax (top): y = h - (int) ((v - gmin) / (gmax - gmin) * h), held to the canvas (the value clamped to the
+// scale first). The data line and the range bands use this one mapping, so that they agree.
+// =============================================================================
+inline int graph_row(float v, float gmin, float gmax, int h) {
+  if (v < gmin) v = gmin;
+  if (v > gmax) v = gmax;
+  const int y = h - (int) (((v - gmin) / (gmax - gmin)) * (float) h);
+  return y < 0 ? 0 : (y >= h ? h - 1 : y);
+}
+// The rows of the seven range bands, top[z] up to (not including) bottom[z] for each Zone z (top == bottom: the band is
+// outside the scale), on the ranges in use (range_limit). The edges follow GlucoCraft's zone rule (const.py: very low
+// < very-low limit; low < low limit; near low < tight-low limit; tight range <= tight-high limit; near high <= high
+// limit; high <= very-high limit; else very high): the row of a lower limit belongs to the band above it and the row of
+// an upper limit to the band below it, so a value exactly at a limit is drawn on the band of its zone, the color of
+// the value.
+inline void band_rows(float gmin, float gmax, int h, int top[Z_COUNT], int bottom[Z_COUNT]) {
+  // an upper limit: a value at it is in the band below (the limit's row starts that band)
+  auto upper = [&](float v) { return v < gmin ? h : graph_row(v, gmin, gmax, h); };
+  // a lower limit: a value at it is in the band above (the limit's row ends that band)
+  auto lower = [&](float v) { return v > gmax ? 0 : graph_row(v, gmin, gmax, h) + 1; };
+  // the edges from the top: very high | high | near high | tight range | near low | low | very low
+  int e[Z_COUNT + 1] = {0,
+                        upper(range_limit(R_VERY_HIGH)),
+                        upper(range_limit(R_HIGH)),
+                        upper(range_limit(R_TIGHT_HIGH)),
+                        lower(range_limit(R_TIGHT_LOW)),
+                        lower(range_limit(R_LOW)),
+                        lower(range_limit(R_VERY_LOW)),
+                        h};
+  for (int i = 1; i <= Z_COUNT; i++) {   // never a band upside down, also with limits out of order
+    if (e[i] > h) e[i] = h;
+    if (e[i] < e[i - 1]) e[i] = e[i - 1];
+  }
+  for (int i = 0; i < Z_COUNT; i++) {
+    const int z = Z_VERY_HIGH - i;
+    top[z] = e[i];
+    bottom[z] = e[i + 1];
+  }
+}
 
 // =============================================================================
 // Text on a colored background (the status bar, whose color is GlucoCraft's status color): black or white,

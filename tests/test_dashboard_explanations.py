@@ -231,15 +231,15 @@ _BASE_ATTRS = {
 @needs_node
 def test_settings_status_lists_the_display_settings():
     attrs = {
-        "zone_colors": {"very_low": "#C62828"},
-        "band_colors": {"very_low": "#9B1C1F", "high": "#FCC21B"},
+        "zone_colors": {"very_low": "#9B1C1F", "high": "#FCC21B"},
         "trend_display": "word",
         "card_background": "theme",
         "panel_background": "#000000",
         "text_outline": True,
     }
     md = _settings_status(attrs)
-    assert "**Graph range colors:** very low #9B1C1F" in md and "high #FCC21B" in md
+    # one set of colors (zone_colors) for the value and the graph bands: no second paragraph of graph range colors
+    assert "**Display colors:** very low #9B1C1F" in md and "high #FCC21B" in md and "Graph range colors" not in md
     assert (
         "**Trend shown as:** the trend word · **display card background:** Home Assistant theme · "
         "**wall panel background:** #000000 · **outline text:** on"

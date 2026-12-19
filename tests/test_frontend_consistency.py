@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 from pathlib import Path
@@ -179,6 +180,65 @@ def test_display_colors_come_from_zone_colors_with_the_default_palette():
         assert '#EF5350", high' not in js and 'high: "#EF5350"' not in js
     assert 'data-band="${zone}"' in CARD
     assert "blue denotes low glucose only" not in MINE["docs"]
+
+
+# ------------------------------------------------------------------------------------------------ range bands
+def _zone(v: float, r: dict) -> str:
+    """coordinator.glucose_zone: exactly at a lower limit the zone above, exactly at an upper limit the zone below."""
+    if v < r["very_low"]:
+        return "very_low"
+    if v < r["low"]:
+        return "low"
+    if v < r["tight_low"]:
+        return "near_low"
+    if v <= r["tight_high"]:
+        return "tight_range"
+    if v <= r["high"]:
+        return "near_high"
+    return "high" if v <= r["very_high"] else "very_high"
+
+
+BAND_RANGES = (
+    {"very_low": 54, "low": 70, "tight_low": 70, "tight_high": 140, "high": 180, "very_high": 250},  # consensus
+    {"very_low": 60, "low": 75, "tight_low": 85, "tight_high": 130, "high": 170, "very_high": 230},  # custom
+)
+# the graphs' y of a value: the display card (_scale: floor, clamped to the last row) and the dashboard (draw: round)
+Y_OF = {
+    "card": "(v) => Math.min(Math.max(H - Math.floor((Math.min(Math.max(v, G0), G1) - G0) / (G1 - G0) * H), 0), H - 1)",
+    "dashboard": "(v) => Math.round(H - (Math.min(Math.max(v, G0), G1) - G0) / (G1 - G0) * H)",
+}
+
+
+@needs_node
+@pytest.mark.parametrize("graph", list(Y_OF))
+@pytest.mark.parametrize("r", BAND_RANGES)
+@pytest.mark.parametrize("scale", [(40, 300, 173), (40, 260, 240), (50, 400, 100)])
+def test_range_bands_follow_the_zone_rule_at_every_limit(graph, r, scale):
+    """The value line (2 px, centered on its y) of a value exactly at a limit lies wholly in the band of the value's
+    zone (glucocraft-shared.js gcRangeBands), so that the band behind a value has the value's color; the bands cover
+    the graph without overlap."""
+    g0, g1, h = scale
+    out = _eval(
+        CARD,
+        f"const G0 = {g0}, G1 = {g1}, H = {h}, yOf = {Y_OF[graph]}, r = {json.dumps(r)};"
+        "return { bands: gcRangeBands(r, yOf, H), y: Object.fromEntries(Object.entries(r).map(([k, v]) => [k, yOf(v)])) };",
+    )
+    bands = out["bands"]
+    assert bands[0][0] == 0 and bands[-1][1] == h and all(a[1] == b[0] for a, b in itertools.pairwise(bands))
+    for key, value in r.items():
+        y = out["y"][key]
+        if not (0 < y < h - 1):
+            continue  # a limit outside the graph's scale
+        holding = [zone for a, b, zone in bands if a <= y - 1 and y + 1 <= b]
+        assert holding == [_zone(value, r)], (key, value, y, bands)
+
+
+@needs_node
+def test_dashboard_band_limits_are_exact_in_mmol():
+    """The dashboard's bands are drawn at the exact limits, converted as the line's values (gCv), never rounded to the
+    display step: 70 mg/dL lies on the edge of the in-range band in mmol/L too, not 0.015 mmol/L below it."""
+    got = _eval(UI, "GC.mmol = true; return [gR({ low: 70, very_high: 250 }), gCv(70), gCv(250)];")
+    assert got[0] == {"low": got[1], "very_high": got[2]} and got[1] == 70 / 18.016
 
 
 @needs_node

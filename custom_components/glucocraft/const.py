@@ -186,29 +186,16 @@ TREND_KEYS = {word: word.lower().replace(" ", "_") for _, word, _ in TREND_LIBRE
 # entities / files instead of working them out themselves (docs/DISPLAY_CONTRACT.md).
 # Glucose zones on the ranges in use, with the displays' colors: seven zones, named in the consensus terms (very low,
 # low, in range below the tight range, tight range, in range above the tight range, high, very high)
-# The default display palette: lows in red, highs in blue, the in-range zones amber and green. Users can choose their
-# own color for each zone (the options CONF_ZONE_COLORS below); the colors in use are published as the configuration
-# sensor's attribute "zone_colors" and as "zone_color" on the Last glucose reading sensor, which every card and panel
-# reads instead of a color of its own.
+# The range colors: ONE set of seven colors for everything that shows a zone by color, the glucose value and the range
+# bands of the graphs alike, so that a value always has the color of the band it lies in. The
+# default is the time-in-ranges palette of the CGM Report (report_pdf.AGP is built from this table, so that the report
+# and the displays share one source); both in-range zones outside the tight range share one color, as in the report.
+# Users can choose their own color for each zone (the options CONF_ZONE_COLORS below); the colors in use are published
+# as the configuration sensor's attribute "zone_colors" and as "zone_color" on the Last glucose reading sensor, which
+# every card and panel reads instead of a color of its own. The CGM Report always uses these defaults.
+# Contrast: on a black background the default very-low color reaches 2.58:1 as the glucose value (the contrast note shows 2.5:1, rounded down); the background and the
+# text outline are the user's choice, and the settings' contrast note measures the saved colors (docs/ACCESSIBILITY.md).
 ZONE_COLORS = {
-    "very_low": "#C62828",
-    "low": "#EF5350",
-    "near_low": "#FFC107",
-    "tight_range": "#4CAF50",
-    "near_high": "#FFC107",
-    "high": "#42A5F5",
-    "very_high": "#1565C0",
-}
-ZONES = tuple(ZONE_COLORS)  # the seven zones, from very low to very high
-# The option key of each zone's color ("color_very_low" ... "color_very_high"), stored as "#RRGGBB" text
-CONF_ZONE_COLORS = {zone: f"color_{zone}" for zone in ZONES}
-# The graph range colors: a second set of seven colors, used only for the range bands of the graphs (drawn at 60 % over
-# the graphs' black area). The default is the time-in-ranges palette of the CGM Report (report_pdf.AGP is built from
-# this table, so that the report and the graphs share one source); both in-range zones outside the tight range share
-# one color, as in the report. Users can choose their own (the options CONF_BAND_COLORS, "band_color_very_low" ...,
-# "#RRGGBB"; absent = the default); the colors in use are published as the configuration sensor's attribute
-# "band_colors" (settings.band_colors validates them).
-BAND_COLORS = {
     "very_low": "#9B1C1F",
     "low": "#E5352B",
     "near_low": "#1F8F45",
@@ -217,7 +204,11 @@ BAND_COLORS = {
     "high": "#FCC21B",
     "very_high": "#F08A4B",
 }
-CONF_BAND_COLORS = {zone: f"band_color_{zone}" for zone in ZONES}
+ZONES = tuple(ZONE_COLORS)  # the seven zones, from very low to very high
+# The option key of each zone's color ("color_very_low" ... "color_very_high"), stored as "#RRGGBB" text. The graph
+# range colors of earlier versions ("band_color_<zone>") are no setting any more: the next save drops them
+# (settings.known_entry_data).
+CONF_ZONE_COLORS = {zone: f"color_{zone}" for zone in ZONES}
 # The backgrounds: the display card's ("theme" = the Home Assistant theme, or "#RRGGBB") and the LCD wall panels'
 # ("#RRGGBB"); both black by default. The text on them is black or white, whichever contrasts more (contrast.py,
 # published as card_foreground / panel_foreground); the graphs keep their black area on every background.
@@ -274,16 +265,28 @@ def valid_hex_color(value: Any) -> bool:
     return isinstance(value, str) and bool(_HEX_COLOR.match(value))
 
 
+# The graph band color of each zone as earlier versions stored it (a second set of colors, for the graph bands
+# alone). Read only to carry a user's own graph color over into the one set (zone_colors); the next save of the
+# settings stores it as the zone's color and drops this key (settings.known_entry_data). The release notes and
+# docs/ACCESSIBILITY.md say so.
+LEGACY_BAND_COLOR_KEYS = {zone: f"band_color_{zone}" for zone in ZONES}
+
+
 def zone_colors(settings: dict[str, Any] | None) -> dict[str, str]:
     """Return the colors in use per zone: the user's color where one is set and valid, otherwise the default palette.
 
-    Colors are returned in upper case ("#C62828") so that every consumer compares them the same way.
+    A graph band color that an earlier version stored (LEGACY_BAND_COLOR_KEYS) comes first, so that the color the user
+    chose for the graph bands, which the bands showed, stays the color of the bands and now of the value too; then the
+    zone's own color. Colors are returned in upper case ("#9B1C1F") so that every consumer compares them the same way.
     """
     s = settings or {}
     out = {}
     for zone, default in ZONE_COLORS.items():
-        chosen = s.get(CONF_ZONE_COLORS[zone])
-        out[zone] = (chosen if valid_hex_color(chosen) else default).upper()
+        chosen = next(
+            (c for c in (s.get(LEGACY_BAND_COLOR_KEYS[zone]), s.get(CONF_ZONE_COLORS[zone])) if valid_hex_color(c)),
+            default,
+        )
+        out[zone] = chosen.upper()
     return out
 
 

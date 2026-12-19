@@ -41,9 +41,9 @@ JS = {
     for n in ("display-card", "ui", "report", "docs", "strategy", "shared")
 }
 
-# the build contract: the graph range colors, the CGM Report's time-in-ranges colors (const.BAND_COLORS, report_pdf.py),
-# written out once here; the other tests take them from const.BAND_COLORS, which
-# test_one_default_of_the_graph_band_colors_equal_to_the_contract holds to this
+# the build contract: the display colors, one set for the glucose value and the graph bands, the CGM Report's
+# time-in-ranges colors (const.ZONE_COLORS, report_pdf.py), written out once here; the other tests take them from
+# const.ZONE_COLORS, which test_one_default_of_the_graph_band_colors_equal_to_the_contract holds to this
 BAND_CONTRACT = {
     "very_low": "#9B1C1F",
     "low": "#E5352B",
@@ -128,28 +128,29 @@ def over(color: str, bg: str = GRAPH, alpha: float = 0.6) -> list[float]:
 # ------------------------------------------------------------------------------------------------ the band colors
 @needs_node
 def test_one_default_of_the_graph_band_colors_equal_to_the_contract():
-    """The default graph range colors are written once (glucocraft-shared.js BAND_DEFAULT); the display card uses them as
-    numbers, the dashboard cards as they are, the Documentation names them."""
-    assert JS["shared"].count("const BAND_DEFAULT = ") == 1
-    assert not any("const BAND_DEFAULT" in JS[n] for n in ("display-card", "ui", "report", "docs", "strategy"))
+    """The default display colors, one set for the glucose value and the graph bands, are written once
+    (glucocraft-shared.js ZONE_DEFAULT) and are the contract; the display card uses them as numbers, the dashboard cards
+    as they are, the Documentation names them."""
+    assert JS["shared"].count("const ZONE_DEFAULT = ") == 1
+    assert not any(re.search(r"\bBAND_DEFAULT\b|band_colors", JS[n]) for n in JS)  # no second set is read
     card = _eval(
-        "display-card", "return Object.fromEntries(Object.entries(BC).map(([k, v]) => [k, hex(v).toUpperCase()]));"
+        "display-card", "return Object.fromEntries(Object.entries(ZC).map(([k, v]) => [k, hex(v).toUpperCase()]));"
     )
     assert card == BAND_CONTRACT
-    assert _eval("ui", "return BAND_DEFAULT;") == BAND_CONTRACT
-    assert _eval("ui", "return gcBandColors({ high: '#123456', low: 'red' });") == {**BAND_CONTRACT, "high": "#123456"}
+    assert _eval("ui", "return ZONE_DEFAULT;") == BAND_CONTRACT
+    assert _eval("ui", "return gcZoneColors({ high: '#123456', low: 'red' });") == {**BAND_CONTRACT, "high": "#123456"}
     # the CGM Report page's time-in-ranges colors and the Documentation's table are the same colors
     rc = _eval("report", "return RC;")
     assert {rc[k] for k in ("vlow", "low", "target", "tight", "high", "vhigh")} == set(BAND_CONTRACT.values())
-    assert _eval("docs", "return Object.keys(BAND_NAME);") == list(BAND_CONTRACT)
-    assert {k: v.upper() for k, v in C.BAND_COLORS.items()} == BAND_CONTRACT  # the backend's constant
+    assert _eval("docs", "return Object.keys(ZONE_NAME);") == list(BAND_CONTRACT)
+    assert {k: v.upper() for k, v in C.ZONE_COLORS.items()} == BAND_CONTRACT  # the backend's constant (zone_colors)
 
 
-def test_the_bands_use_the_band_colors_and_everything_else_the_zone_colors():
+def test_the_bands_and_the_value_use_the_one_set_of_range_colors():
     card, ui = JS["display-card"], JS["ui"]
-    assert 'fill="${hex(BC[zone])}" fill-opacity="0.6" data-band="${zone}"' in card
-    assert 'fill="${BAND[zone]}" fill-opacity="0.6"' in ui and "background:${BAND[zone]}" in ui
-    assert "BC = gcBandColorNumbers(ca.band_colors)" in card and "BAND = gcBandColors(ca.band_colors)" in ui
+    assert 'fill="${hex(ZC[zone])}" fill-opacity="0.6" data-band="${zone}"' in card
+    assert 'fill="${ZONE[zone]}" fill-opacity="0.6"' in ui and "background:${ZONE[zone]}" in ui
+    assert "ZC = gcZoneColorNumbers(ca.zone_colors)" in card and "ZONE = gcZoneColors(ca.zone_colors)" in ui
     # the value, LO / HI and the weekly pages keep the range colors and the status colors
     assert "ZC[zone]" in card and "ZONE.very_low : ZONE.very_high" in ui and "hex(C[above])" in card
 
@@ -160,8 +161,10 @@ def _card_palette(bg: str) -> dict[str, str]:
     return {k: v.upper() for k, v in re.findall(r"--gc-(\w+): (#[0-9a-fA-F]{6})", css)}
 
 
-# the known pairs below their minimum, listed in the Documentation (Accessibility, Known Limitations / Contrast)
-KNOWN_ZONE_ON_WHITE = {"near_low", "tight_range", "near_high", "high"}  # amber 1.63, tight 2.78, high 2.65
+# the known pairs below their minimum, listed in the Documentation (Accessibility, Known Limitations / Contrast); the
+# very-low value on black is accepted: the background, Outline text or an own color is the remedy
+KNOWN_ZONE_ON_BLACK = {"very_low"}  # #9B1C1F 2.58
+KNOWN_ZONE_ON_WHITE = {"tight_range", "high", "very_high"}  # #52B964 2.48, #FCC21B 1.63, #F08A4B 2.49
 KNOWN_WHITE_ON_BANDS = {"high"}  # 4.11:1 on the amber high band
 KNOWN_KEY_ON_BANDS = {"near_low", "tight_range", "near_high", "high", "very_high"}  # the light-gray min-to-max key
 
@@ -187,7 +190,7 @@ def test_contrast_of_every_text_the_cards_draw(bg):
         assert contrast(on, col) >= 4.5, col
     # the glucose value (large text, 3:1) in the default range colors: below it only the colors the settings note names
     below = {z for z, c in C.ZONE_COLORS.items() if contrast(c, bg) < 3}
-    assert below == (KNOWN_ZONE_ON_WHITE if bg == "#FFFFFF" else set()), below
+    assert below == (KNOWN_ZONE_ON_WHITE if bg == "#FFFFFF" else KNOWN_ZONE_ON_BLACK), below
 
 
 # Home Assistant's default themes: its primary color (#009ac7, and the older default #03a9f4) and the text color
@@ -231,7 +234,13 @@ def test_contrast_inside_the_graphs_the_same_on_every_background():
     assert round(white["high"], 2) == 4.11  # the figure the Documentation and ACCESSIBILITY.md publish
     assert {z for z, v in key.items() if v < 4.5} == KNOWN_KEY_ON_BANDS, key
     docs = documentation_text()
-    assert "<td>4.11:1</td>" in docs and "1.63:1, 2.78:1 and 2.65:1" in docs
+    tight, high, very_high = (
+        f"{contrast(C.ZONE_COLORS[z], '#FFFFFF'):.2f}:1" for z in ("tight_range", "high", "very_high")
+    )
+    figures = f"{tight}, {high} and {very_high}"
+    assert figures == "2.48:1, 1.63:1 and 2.49:1"  # the value's figures on white as published
+    assert "<td>4.11:1</td>" in docs and figures in docs
+    assert f"reaches {contrast(C.ZONE_COLORS['very_low'], '#000000'):.2f}:1 on the default black background" in docs
     # the key's figures as published: every band below 4.5:1, recomputed (the two in-range bands share one color)
     assert key["near_low"] == key["near_high"]
     figures = (
@@ -306,9 +315,22 @@ def _close_pairs(palette: dict[str, str], kind: str) -> dict[tuple[str, str], fl
     return out
 
 
+# the close pairs of the default display colors as solid colors (the glucose value, LO / HI, the color keys), as the
+# Documentation publishes them (Accessibility, Color Is Never the Only Cue); the bands have the same colors
+CLOSE_PAIRS = {
+    "protanopia": {("near_low", "very_high"): 7.4, ("tight_range", "very_high"): 6.2, ("near_high", "very_high"): 7.4},
+    "deuteranopia": {("tight_range", "very_high"): 8.3},
+    "tritanopia": {},
+}
+
+
 def test_the_simulation_reproduces_the_published_check():
-    # the low / tight-range pair of the default range colors under deuteranopia (the Documentation's figure)
-    assert round(ciede2000(_seen("#EF5350", "deuteranopia"), _seen("#4CAF50", "deuteranopia")), 1) == 1.9
+    # the tight-range / very-high pair of the default display colors under deuteranopia (the Documentation's figure)
+    assert round(ciede2000(_seen("#52B964", "deuteranopia"), _seen("#F08A4B", "deuteranopia")), 1) == 8.3
+    docs = documentation_text()
+    assert "the tight-range and the very-high color (difference 8.3)" in docs
+    assert "the in-range and the very-high color (difference 7.4)" in docs
+    assert "the tight-range and the very-high color (difference 6.2)" in docs
 
 
 @pytest.mark.parametrize("kind", list(MACHADO))
@@ -321,8 +343,7 @@ def test_color_vision_range_colors_are_covered_by_the_zone_word(kind):
 
     assert JS["display-card"].count("ZONE_KEYS = {") == 1
     assert {z: catalogue("frontend")[f"card.zone.{z}"] for z in ZONE_WORDS} == ZONE_WORDS
-    if kind == "deuteranopia":
-        assert pairs == {("low", "tight_range"): 1.9}
+    assert pairs == CLOSE_PAIRS[kind]  # every one with different zone words (above)
 
 
 @pytest.mark.parametrize("kind", list(MACHADO))
@@ -330,9 +351,7 @@ def test_color_vision_graph_bands_close_pairs_are_never_neighbors(kind):
     pairs = _close_pairs(BAND_CONTRACT, kind)
     for a, b in pairs:
         assert abs(ZONE_ORDER.index(a) - ZONE_ORDER.index(b)) > 1, (kind, a, b, pairs)
-    expected = {"protanopia": {("near_low", "very_high"): 7.4, ("tight_range", "very_high"): 6.2, ("near_high", "very_high"): 7.4},
-                "deuteranopia": {("tight_range", "very_high"): 8.3}, "tritanopia": {}}[kind]  # fmt: skip
-    assert pairs == expected  # the solid colors; the colors as drawn: test_report_and_card_accessibility.py
+    assert pairs == CLOSE_PAIRS[kind]  # the solid colors; the colors as drawn: test_report_and_card_accessibility.py
 
 
 # ------------------------------------------------------------------------------------------------ ARIA and keyboard
@@ -657,7 +676,7 @@ def test_report_page_headings_tables_and_chart_sentences():
 # ------------------------------------------------------------------------------------------------ the Documentation
 ACCESSIBILITY_HEADINGS = [
     "About This Section", "What Home Assistant Provides", "Screen Readers", "Keyboard and Focus",
-    "Color Is Never the Only Cue", "Contrast", "Custom Colors, Graph Range Colors and Backgrounds", "Text Size and Zoom",
+    "Color Is Never the Only Cue", "Contrast", "Custom Colors and Backgrounds", "Text Size and Zoom",
     "Notifications", "The CGM Report and Its PDF", "Voice", "Motion and Timing", "Wall Panels",
     "Plain Language", "Known Limitations", "How This Was Checked", "Feedback",
 ]  # fmt: skip

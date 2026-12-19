@@ -14,7 +14,7 @@
  * Range and in citations, the panel boards in the panel setup. Live values (thresholds, sources, history kept) come
  * from sensor.glucocraft_configuration.
  */
-const GCDOCS_VERSION = "0.0.1";
+const GCDOCS_VERSION = "0.0.2";
 // The language catalogues (glucocraft-i18n.js, served next to this file): every text comes from them, in Home
 // Assistant's language with English as the fallback. The card waits for gcI18nLoad before its first render.
 const GC_I18N_AREAS = ["frontend", "documentation"];
@@ -29,7 +29,7 @@ const GC_SHARED = globalThis.glucocraftShared ? Promise.resolve() : import(new U
 await GC_SHARED;
 // STALE_DEFAULT_MIN, RETENTION_DAYS: the no-current-data limit (minutes) and the days of history kept, shown while the
 // configuration sensor has no attributes (GlucoCraft reloading); CONS_RANGES: the consensus ranges (mg/dL)
-const { round, MGDL_PER_MMOLL, CONS_MMOLL, esc, ZONE_DEFAULT, BAND_DEFAULT, gcPalette, applyRegional, dtx,
+const { round, MGDL_PER_MMOLL, CONS_MMOLL, esc, ZONE_DEFAULT, gcPalette, applyRegional, dtx,
   gcSpeakText, css: GC_CSS, gcGapThreshold, CONS_RANGES, STALE_DEFAULT_MIN, RETENTION_DAYS, gcFocusKey,
   gcRefocus } = globalThis.glucocraftShared;
 
@@ -514,13 +514,10 @@ const SECTIONS = [
   ["about", "mdi:license"],
 ];
 
-// the color names of the Colors table: the names of the default palettes' colors (glucocraft-shared.js ZONE_DEFAULT, the
-// range colors, and BAND_DEFAULT, the graph range colors: the CGM Report's time-in-ranges colors) by zone; a color
-// chosen in the settings is shown as its hex value
-const ZONE_NAME = { very_low: "docs.color_name.dark_red", low: "docs.color_name.red", near_low: "docs.color_name.amber",
-  tight_range: "docs.color_name.green", near_high: "docs.color_name.amber", high: "docs.color_name.blue",
-  very_high: "docs.color_name.dark_blue" };
-const BAND_NAME = { very_low: "docs.color_name.dark_red", low: "docs.color_name.red", near_low: "docs.color_name.green",
+// the color names of the Colors table: the names of the default range colors (glucocraft-shared.js ZONE_DEFAULT: the
+// CGM Report's time-in-ranges colors, one set for the glucose value and the graph bands) by zone; a color chosen in the
+// settings is shown as its hex value
+const ZONE_NAME = { very_low: "docs.color_name.dark_red", low: "docs.color_name.red", near_low: "docs.color_name.green",
   tight_range: "docs.color_name.light_green", near_high: "docs.color_name.green", high: "docs.color_name.yellow",
   very_high: "docs.color_name.orange" };
 const RANGE_NAME = { very_low: "docs.colors.range.very_low", low: "docs.colors.range.low",
@@ -529,9 +526,10 @@ const RANGE_NAME = { very_low: "docs.colors.range.very_low", low: "docs.colors.r
 // anchors inside a section that a link can open: anchor id -> section id
 const ANCHORS = { colors: "ranges", "color-cues": "ranges", "other-groups": "metrics" };
 
-// the Colors table: each range of the settings with its value span, its color, its graph band and its name. The two
-// in-range rows outside the tight range exist only where the tight range does not reach the in-range limit (the
-// settings allow tight_low = low and tight_high = high); otherwise their span would be inverted ("181–180").
+// the Colors table: each range of the settings with its value span, its color (the glucose value and its graph band)
+// and its name. The two in-range rows outside the tight range exist only where the tight range does not reach the
+// in-range limit (the settings allow tight_low = low and tight_high = high); otherwise their span would be inverted
+// ("181–180").
 const colorsTable = (x) => {
   // a span whose upper end is below its lower end as shown (two limits less than one display step apart: no value
   // shown can lie in it) has no row, as the band key under the dashboard's graphs
@@ -546,9 +544,8 @@ const colorsTable = (x) => {
     ["high", span(x.above(x.r.high), v("very_high"))],
     ["very_high", gcT("docs.colors.value_above", { value: v("very_high") })],
   ].filter(([, value]) => value !== null);
-  return tbl([gcT("docs.colors.head.value", { unit: x.u }), gcT("docs.colors.head.color"), gcT("docs.colors.head.band"),
-    gcT("docs.colors.head.range")], rows.map(([z, value]) => [value, sw(x.zc[z]) + x.zn(z), sw(x.bc[z]) + x.bn(z),
-    gcT(RANGE_NAME[z])]));
+  return tbl([gcT("docs.colors.head.value", { unit: x.u }), gcT("docs.colors.head.color"), gcT("docs.colors.head.range")],
+    rows.map(([z, value]) => [value, sw(x.zc[z]) + x.zn(z), gcT(RANGE_NAME[z])]));
 };
 // the reference list, in APA order: by the author list as printed (the first author, then the next authors), not by
 // the in-text label. APA 7: the DOI as https://doi.org/... only; no PubMed link in the reference text (the PMIDs in REFS
@@ -574,7 +571,7 @@ const docsSignature = (language, a) => {
   return JSON.stringify([language, a.ranges || null, a.unit || null, a.no_current_data_minutes ?? null,
     a.retention_days ?? null, a.primary_source?.name || null, a.secondary_source?.name || null,
     a.decimal_separator || null, a.gap_threshold_seconds ?? null, a.reading_interval_seconds ?? null,
-    source(a.sources?.primary), source(a.sources?.secondary), a.zone_colors || null, a.band_colors || null,
+    source(a.sources?.primary), source(a.sources?.secondary), a.zone_colors || null,
     a.integration_version || null]);
 };
 // the page's style sheet (draw writes it with the page)
@@ -699,16 +696,15 @@ class GlucoCraftDocumentation extends HTMLElement {
     const gv = (mg) => CONS_MMOLL[mg] ?? round(mg / MGDL_PER_MMOLL, 1);   // halves away from zero (= units.py)
     const gw = (mg) => round(mg);   // whole mg/dL (= units.fmt)
     const g = (mg) => (mm ? gv(mg).toFixed(1) : String(gw(mg)));
-    // the display colors in use (attribute zone_colors; the default palette until it arrives) and the graph band
-    // colors, and how the Colors section names them: the default palette's color name, otherwise the hex value chosen
-    const inUse = (defaults, published) => Object.fromEntries(Object.entries(gcPalette(defaults, published))
+    // the range colors in use (attribute zone_colors: one set for the glucose value and the graph bands; the default
+    // palette until it arrives), and how the Colors section names them: the default palette's color name, otherwise
+    // the hex value chosen
+    const zc = Object.fromEntries(Object.entries(gcPalette(ZONE_DEFAULT, a.zone_colors))
       .map(([z, hex]) => [z, hex.toUpperCase()]));
-    const zc = inUse(ZONE_DEFAULT, a.zone_colors), bc = inUse(BAND_DEFAULT, a.band_colors);
-    const named = (used, defaults, names) => (z) => (used[z] === defaults[z] ? ` ${gcT(names[z])}`
-      : ` <span class="nodec">${used[z]}</span>`);
+    const zn = (z) => (zc[z] === ZONE_DEFAULT[z] ? ` ${gcT(ZONE_NAME[z])}` : ` <span class="nodec">${zc[z]}</span>`);
     const iv = +a.reading_interval_seconds;
     return {
-      zc, zn: named(zc, ZONE_DEFAULT, ZONE_NAME), bc, bn: named(bc, BAND_DEFAULT, BAND_NAME),
+      zc, zn,
       r, custom: Object.keys(agp).some((k) => r[k] !== agp[k]), u, g,
       // the last value below a limit and the first value above it, in the step of the display unit
       below: (mg) => (mm ? (gv(mg) - 0.1).toFixed(1) : String(gw(mg) - 1)),

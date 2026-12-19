@@ -5,8 +5,8 @@ with "Automatic" first, their labels and option texts; no glucose notification s
 Rules under test (the settings are organized by topic, with an explanation under every field):
 - Configure is a menu of eight screens in a fixed order; each screen saves only its own fields. Glucose ranges and
   Custom goals are in the menu only while the optional feature Custom ranges and goals is on.
-- The two collapsed sections (the second source, the graph range colors) are flattened before saving; a
-  selector cleared inside a section stores None, as at the top level.
+- The collapsed section (the second source) is flattened before saving; a selector cleared inside a section stores
+  None, as at the top level. The Display card and wall panels screen has one set of display colors and no section.
 - The weekday of the weekly summary is offered as the text "0" to "6" with translated names and stored as an int.
 - The weekly-pages range set is offered only while Custom ranges and goals is on and custom ranges or goals are set.
 - Setup stores the two optional features as off; they are not on any setup screen, and the setup has no ranges and
@@ -448,8 +448,7 @@ def test_the_screens_hold_their_fields(schemas):
         "regenerate_panel_webhook",
     ]
     assert list(_fields(_screen(flow, shown, "features"))[0]) == ["custom_ranges_and_goals", "separate_statistics"]
-    assert list(sections) == ["graph_colors"]
-    assert list(sections["graph_colors"]) == [*C.CONF_BAND_COLORS.values(), "band_colors_reset"]
+    assert sections == {}  # one set of display colors, for the value and the graph bands: no Graph range colors
     top, sections = _fields(_screen(flow, shown, "notifications"))
     assert list(top) == [
         "notify_enabled",
@@ -473,13 +472,9 @@ def test_the_screens_hold_their_fields(schemas):
 
 def test_every_section_is_collapsed(schemas):
     flow, shown, _ = _options_flow()
-    for step, name in (
-        ("sources", "second_source"),
-        ("displays", "graph_colors"),
-    ):
-        schema = _screen(flow, shown, step)
-        section = next(v for k, v in schema.items() if k.key == name)
-        assert section.options == {"collapsed": True}, step
+    assert fs.SECTIONS == ("second_source",)  # the Graph range colors of earlier versions are gone
+    section = next(v for k, v in _screen(flow, shown, "sources").items() if k.key == "second_source")
+    assert section.options == {"collapsed": True}
     setup, setup_shown, _ = _setup_flow()
     asyncio.run(setup.async_step_user({}))
     section = next(v for k, v in setup_shown[-1]["data_schema"].items() if k.key == "second_source")
@@ -492,13 +487,11 @@ def test_section_input_is_flattened(schemas):
         {
             "glucose_entity": "sensor.cgm",
             "second_source": {"secondary_glucose_entity": "sensor.cgm2", "secondary_sensor_lower_limit": "50"},
-            "graph_colors": {"band_color_low": "#123456"},
         }
     ) == {
         "glucose_entity": "sensor.cgm",
         "secondary_glucose_entity": "sensor.cgm2",
         "secondary_sensor_lower_limit": "50",
-        "band_color_low": "#123456",
     }
     assert cf._flatten({"second_source": None, "a": 1}) == {"a": 1}
     flow, shown, saved = _options_flow()

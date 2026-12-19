@@ -213,14 +213,22 @@ async def _rows_between(
     measurement time, so the result is the same as reading the whole span at once (rows_from_states keeps the last
     state recorded for a measurement time). Each part is parsed with the newest measurement time of the parts before
     it, as one span would be. Each part after the first begins one second before the end of the one before it, so that
-    a state recorded exactly at the boundary is never left out (read twice, it keeps its time).
+    a state recorded exactly at the boundary is never left out; a state the part before already returned is not parsed
+    again (parsed twice, it would be compared with itself as the state before it, and a value written again at a start
+    would become a reading: rows_from_states, before).
     """
     by_time: dict[int, Row] = {}
     newest: int | None = None
+    read_until: Any = None  # the recording time of the newest state parsed so far
     part_start = start
     while True:
         part_end = min(part_start + _FETCH_SECONDS, end)
-        rows = to_rows(await fetch(part_start if part_start == start else part_start - 1, part_end), newest)
+        states = await fetch(part_start if part_start == start else part_start - 1, part_end)
+        if read_until is not None:
+            states = [s for s in states if s.last_updated > read_until]
+        if states:
+            read_until = states[-1].last_updated
+        rows = to_rows(states, newest)
         for row in rows:
             by_time[row[0]] = row
         if rows:

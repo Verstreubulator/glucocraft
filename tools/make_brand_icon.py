@@ -2,7 +2,7 @@
 """GlucoCraft brand icon.
 
 A hexagon (the six-membered ring of the glucose molecule) divided into six triangles, each in its range's color of the
-time-in-ranges palette of the CGM Report (const.BAND_COLORS, the AGP colors; clockwise from the lower left: very high
+time-in-ranges palette of the CGM Report (const.ZONE_COLORS, the AGP colors; clockwise from the lower left: very high
 orange, high yellow, in range dark green, tight range light green, low red, very low dark red), with a white 6-hour
 glucose trace ending in a dot (no outline). Rendered at 2048 px and downsampled; transparent outside the hexagon.
 Writes custom_components/glucocraft/brand/icon.png (256 px) and icon@2x.png (512 px), the files Home Assistant (2026.3
@@ -15,7 +15,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 S = 2048
-COLORS = {  # const.BAND_COLORS
+COLORS = {  # const.ZONE_COLORS
     "very_low": (0x9B, 0x1C, 0x1F, 255),
     "low": (0xE5, 0x35, 0x2B, 255),
     "tight_range": (0x52, 0xB9, 0x64, 255),

@@ -22,7 +22,7 @@ import json
 import struct
 import time
 import types
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -157,17 +157,24 @@ def test_a_warm_up_ends_24_hours_after_it_began(tmp_path):
 
 
 def test_the_no_data_notice_runs_from_three_hours_into_a_warm_up(tmp_path):
+    # fixed local times (not the clock), so the warm-up began today or yesterday by design: at 10:00 AM the notice
+    # gives the time alone; begun at 11:00 PM, three hours later is the next day and the date is added
     c = source_coordinator(tmp_path)
-    began = int(time.time()) - 3 * 3600
+    tz = nt.dt_util.get_default_time_zone()
+    began = int(datetime(2027, 1, 14, 10, 0, tzinfo=tz).timestamp())
     c.sensor_warming_up, c.warmup_started_at, c.no_current_data, c.last_reading_ts = True, began, True, 0
     assert nt.no_data_notice_due(c, began + 3 * 3600 - 1) is False  # 2 h 59 min 59 s
     assert nt.no_data_notice_due(c, began + 3 * 3600) is True  # also without any reading
-    when = c.regional.clock(datetime.fromtimestamp(began, UTC).astimezone(nt.dt_util.get_default_time_zone()))
-    assert nt.no_data_notice_message(c, began + 3 * 3600) == (
-        f"The sensor warm-up began at {when} and no reading has arrived since. A warm-up usually takes much less time "
-        "than this. Check the CGM sensor and its app."
+    text = (
+        "The sensor warm-up began at {} and no reading has arrived since. A warm-up usually takes much less time than "
+        "this. Check the CGM sensor and its app."
     )
+    when = c.regional.clock(datetime.fromtimestamp(began, tz))
+    assert nt.no_data_notice_message(c, began + 3 * 3600) == text.format(when)
     assert nt._outage_key(c) == began  # the warm-up's notice is one of its own
+    c.warmup_started_at = late = int(datetime(2027, 1, 14, 23, 0, tzinfo=tz).timestamp())
+    dated = c.regional.stamp(datetime.fromtimestamp(late, tz))
+    assert nt.no_data_notice_message(c, late + 3 * 3600) == text.format(dated)
 
 
 # ------------------------------------------------------------------------------------------------ limit stretches
@@ -353,7 +360,7 @@ def test_an_expiry_entity_that_does_not_exist_is_pointed_out(tmp_path, issues):
 
 
 def test_an_expiry_long_past_while_readings_arrive_is_pointed_out(tmp_path, issues):
-    past = (datetime.now(UTC) - timedelta(days=1, minutes=1)).isoformat()
+    past = datetime.fromtimestamp(time.time() - 86400 - 60, UTC).isoformat()  # the suite's clock (time.time)
     c = _expiry_coordinator(tmp_path, past)
     c.no_current_data = False
     c._check_expiry_entity()
