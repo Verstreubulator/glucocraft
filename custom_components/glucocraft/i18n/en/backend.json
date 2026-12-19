@@ -27,7 +27,6 @@
   "contrast.on": "on {color}",
   "contrast.on_where": "on {color} ({where})",
   "contrast.separator": "; ",
-  "contrast.shared_band": "These graph bands have the same color: {zones}.",
   "contrast.shared_zone": "These zones have the same color: {zones}.",
   "contrast.text_below": "Text in {color} {on}: {ratio}, below the {minimum} minimum for text",
   "contrast.theme": "The display card follows the Home Assistant theme, so its contrast depends on the theme.",

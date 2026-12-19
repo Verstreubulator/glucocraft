@@ -38,9 +38,18 @@ Every meaning carried by color is also carried by text, a symbol or a number:
 - the number scale of every graph, which gives the glucose value of each range band.
 
 Color vision is checked by simulation of protanopia, deuteranopia and tritanopia (Machado et al., 2009) for the default
-palettes (rule 8). Under deuteranopia the default low color (#EF5350) and tight-range color (#4CAF50) are nearly
-identical; the zone word carries the difference. Colors that users choose themselves cannot be simulated in advance;
-the cues above remain with every palette, so a custom palette never removes information.
+range colors (rule 8), with the color difference CIEDE2000; pairs with a difference below 10 are reported. As solid
+colors (the glucose value, LO / HI and the color keys), three pairs come close: under protanopia the in-range color
+(#1F8F45) and the very-high color (#F08A4B), difference 7.4, and the tight-range color (#52B964) and the very-high
+color, difference 6.2; under deuteranopia the tight-range and the very-high color, difference 8.3; under tritanopia
+none. Each close pair has different zone words, and the zone word carries the difference. As drawn in the graphs (60%
+over the graph's black area), neighboring bands come close under every simulation (the closest: the tight-range and
+the very-high band under protanopia, difference 4.5), so the number scale gives the glucose value of each band. Two
+range colors are close to status colors with normal color vision: the high color (#FCC21B) to the status amber
+(#F9A825), difference 9.4, and the low color (#E5352B) to the status red (#E53935), difference 2.0. The color keys name
+both meanings of each, and the zone word and the status words tell them apart. Colors that users choose themselves
+cannot be simulated in advance; the cues above remain with every palette, so a custom palette never removes
+information.
 
 ## 2. Contrast
 
@@ -51,8 +60,10 @@ definitions of relative luminance and contrast ratio (W3C, 2024).
 - Small text: at least 4.5:1 against its background.
 - Large text (the glucose value, headings; at least 24 px, or 18.66 px in bold) and graphical elements: at least 3:1.
 - Light and dark themes are checked separately.
-- Where a range color is too faint for small text on the dashboard, a darker or lighter shade of the same hue is used
-  for that text only. The Maintenance button's status icon and edge use the status color mixed with the card's text
+- Where a status color is too faint for small text on the dashboard (✓ / ✗ and their words), the same hue mixed half
+  and half with the theme's text color is used for that text only, darker on a light theme and lighter on a dark one.
+  The range colors are not shaded: on the dashboard they color areas only (the graph bands, the swatches of the color
+  keys, the LO / HI chip, whose text is black or white, whichever contrasts more). The Maintenance button's status icon and edge use the status color mixed with the card's text
   color (80 parts to 20), so that they reach 3:1 on the button in the default themes and the card's palettes.
 - Contrast comes from the colors and the backgrounds the user chooses (rule 8). No plates are drawn behind text, and
   by default no outlines either. The optional setting *Outline text* (rule 8) adds a thin 1-pixel edge around the
@@ -68,13 +79,20 @@ definitions of relative luminance and contrast ratio (W3C, 2024).
 - The settings show the measured contrast of the saved colors in the description at the top of the screen *Display
   card and wall panels*: "All colors meet the minimum contrast on this background." (or "on both backgrounds" or "on
   the wall panel background", by the backgrounds measured), or a list of the colors below the minimum (for example
-  "Very low on black: 2.6:1, below the 3:1 minimum for large text"). With the Home Assistant theme as the card
-  background it adds "The display card follows the Home Assistant theme, so its contrast depends on the theme.", and
-  where zones or graph bands share a color it names them ("These zones have the same color: ..."). The note also
-  measures the white graph labels on each graph range color as
-  drawn, at 60% over the graph's black area, against 4.5:1; with the default graph range colors it lists "White graph
-  text on the high band: 4.1:1, below the 4.5:1 minimum for text" (the one decimal is rounded down). The note does not
-  change any color; the chosen colors are always used.
+  "Very low on black: 2.5:1, below the 3:1 minimum for large text", which the default colors on the default black
+  background show; the measured 2.58:1, rounded down). With the Home Assistant theme as the card background it adds
+  "The display card follows the Home Assistant theme, so its contrast depends on the theme.", and where zones share a
+  color it names them ("These zones have the same color: ..."). The note also measures the white graph labels on each
+  range color as drawn in the graph bands, at 60% over the graph's black area, against 4.5:1; with the default colors it
+  lists "White graph text on the high band: 4.1:1, below the 4.5:1 minimum for text" (the one decimal is rounded down).
+  The note does not change any color; the chosen colors are always used.
+- The glucose value and the graph bands share one set of range colors, so the value has the color of the band it lies
+  in. With the default colors, the very-low glucose value reaches 2.58:1 on the default black background, below 3:1
+  for large text (Known limitations). A lighter background, *Outline text* or colors of the user's own raise the
+  contrast, and the zone word names the zone in every setting. On a white background the tight-range, high and
+  very-high colors are below 3:1 (2.48:1, 1.63:1 and 2.49:1); on the card background of Home Assistant's default dark
+  theme (#1C1C1C), for a display card that follows the theme, the very-low color reaches 2.09:1. The contrast note
+  names each such pair for the saved colors and backgrounds.
 - The graphs keep a black area (#0A0A0A) on every background, with a white glucose line and white labels, so that the
   range bands and the line remain visible on a light page.
 - GlucoCraft's own links and filled buttons do not use the theme's primary color as it is (Home Assistant's default
@@ -86,13 +104,15 @@ definitions of relative luminance and contrast ratio (W3C, 2024).
   5.64:1. Every control that can receive focus shows the same focus ring: 3 px in the text color (18.42:1 on the light
   theme's cards and 13.03:1 on the dark theme's; rule 5).
 
-Measured values of the default palettes:
+Measured values of the default range colors:
 
 | Pair | Contrast | Minimum |
 |---|---|---|
-| Glucose value, very low #C62828 on the default black background | 3.74:1 | 3:1 (large text) |
-| Glucose value, very high #1565C0 on black | 3.65:1 | 3:1 (large text) |
-| Glucose value, the other display colors (#EF5350, #FFC107, #4CAF50, #42A5F5) on black | 6.02:1 to 12.88:1 | 3:1 (large text) |
+| Glucose value, very low #9B1C1F on the default black background | 2.58:1 | 3:1 (large text): below, a known limitation |
+| Glucose value, the other range colors (#E5352B, #1F8F45, #52B964, #FCC21B, #F08A4B) on black | 4.88:1 to 12.87:1 | 3:1 (large text) |
+| Glucose value on white: very low #9B1C1F, low #E5352B, in range #1F8F45 | 8.14:1, 4.31:1 and 4.14:1 | 3:1 (large text) |
+| Glucose value on white: tight range #52B964, high #FCC21B, very high #F08A4B | 2.48:1, 1.63:1 and 2.49:1 | 3:1 (large text): below |
+| Glucose value, very low #9B1C1F on the default dark theme's card background #1C1C1C | 2.09:1 | 3:1 (large text): below |
 | White graph text on the very-low band (#9B1C1F at 60% over #0A0A0A) | 12.91:1 | 4.5:1 |
 | White graph text on the low band (#E5352B) | 8.72:1 | 4.5:1 |
 | White graph text on the in-range bands outside the tight range (#1F8F45) | 8.30:1 | 4.5:1 |
@@ -100,8 +120,8 @@ Measured values of the default palettes:
 | White graph text on the high band (#FCC21B, yellow) | 4.11:1 | 4.5:1: below, a known limitation |
 | White graph text on the very-high band (#F08A4B) | 5.74:1 | 4.5:1 |
 
-The graph range colors are the colors of the CGM Report's glucose profile; every band is drawn at 60% over the graph's
-black area.
+The default range colors are the time-in-ranges colors of the CGM Report, one set for the glucose value and the graph
+bands; every band is drawn at 60% over the graph's black area.
 
 ## 3. Text size
 
@@ -317,9 +337,12 @@ WCAG 2.2 success criteria 2.3.1, Three Flashes or Below Threshold
 ## 8. Customization
 
 Users can change:
-- the seven display colors (the glucose value and everything else that shows a zone by color; the zone word is drawn in
-  the text color);
-- the seven graph range colors (by default the colors of the CGM Report's glucose profile);
+- the seven range colors, one set for the glucose value, the range bands of the graphs and everything else that shows a
+  zone by color, so that a value always has the color of the band it lies in (by default the time-in-ranges colors of
+  the CGM Report; the zone word is drawn in the text color). A graph range color chosen in an earlier version, when the
+  graph bands had colors of their own, is carried over into this set and becomes the color of that zone's glucose value
+  as well; where a display color was also chosen for the same zone, the graph color is kept, because it is what the
+  bands showed. The next save of the settings stores it as the zone's color;
 - the card background ("Home Assistant theme" or a color);
 - the wall panel background (a color);
 - *Outline text* (off by default): the 1-pixel edge of rule 2, identical on the display card and every panel,
@@ -332,7 +355,10 @@ Users can change:
   the zone word stays under the value with either choice.
 
 Both backgrounds are black by default. On a chosen background the page text switches automatically to black or white,
-whichever contrasts more (rule 2); the graphs keep their black area. The status colors (green, amber, red, purple and gray) are fixed.
+whichever contrasts more (rule 2); the graphs keep their black area. A lighter background raises the contrast of the
+dark range colors, such as the default very-low color (rule 2). The status colors (green, amber, red, purple and gray)
+are fixed; the status amber and red are close to the default high and low range colors (rule 1). The CGM Report keeps
+its default colors whatever the settings.
 
 The rules above still apply with every choice: the zone word, the status words, ✓ / ✗ and the number scale remain, so
 a custom palette never removes information.
@@ -363,8 +389,8 @@ a custom palette never removes information.
 ## Checks
 
 The release process runs automatic tests, and findings are fixed before release:
-- contrast: every text / background pair of the default palettes, against the minimums in rule 2;
-- color vision: a simulation of protanopia, deuteranopia and tritanopia for the default palettes (rule 1);
+- contrast: every text / background pair of the default colors, against the minimums in rule 2;
+- color vision: a simulation of protanopia, deuteranopia and tritanopia for the default range colors (rule 1);
 - keyboard and ARIA: every control reachable and named, every link with an address, every chart and card with a
   text description in the rule-4 order, nothing focusable inside a hidden part (rules 4 and 5);
 - focus and messages: the focus stays on its control when a card or the CGM Report page is drawn again; the state of
@@ -391,6 +417,13 @@ Limitations*).
 - 12 px text (rule 3): the statistics labels of the square 480 × 480 panel and the 3.5-inch 480 × 320 panel; on the
   3.5-inch panel also "TREND", "5 MIN DELTA", the source name, the weekly description line and the GMI value in both
   A1C units; and the statistics labels of the square display card.
+- The glucose value in the default very-low color (#9B1C1F) reaches 2.58:1 on the default black background, below 3:1
+  for large text (rule 2); the value has the color of its graph band, the time-in-ranges color of the CGM Report. The
+  settings' contrast note lists it; a lighter background, *Outline text* or a color of the user's own raises the
+  contrast, and the zone word "Very low" (or, at the sensor's limit, "Below sensor range (LO)") names the zone. The
+  same color reaches 2.09:1 on the card background of Home Assistant's default dark theme (#1C1C1C), for a display card
+  that follows the theme; on a white background the default tight-range, high and very-high colors reach 2.48:1,
+  1.63:1 and 2.49:1.
 - White graph text on the default high band (#FCC21B, drawn at 60% over the graph's black area) reaches 4.11:1, below
   4.5:1 (rule 2). The light-gray key "--- Min to max" above the period graphs is below 4.5:1 on four default bands:
   2.19:1 on the high band, 3.05:1 on the very-high band, 3.04:1 on the tight-range band and 4.42:1 on the in-range

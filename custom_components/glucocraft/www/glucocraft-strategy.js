@@ -9,7 +9,7 @@
  *   custom:glucocraft-markdown   the text card of the pages (About This Page, the Maintenance and Settings Status
  *                                texts): Markdown, with Jinja templates rendered by Home Assistant
  */
-const GC_STRATEGY_VERSION = "0.0.1";
+const GC_STRATEGY_VERSION = "0.0.2";
 // The language catalogues (glucocraft-i18n.js, served next to this file): every text comes from them, in Home
 // Assistant's language with English as the fallback. The card waits for gcI18nLoad before its first render.
 const GC_I18N_AREAS = ["frontend"];
@@ -96,8 +96,9 @@ const CX_KEY = {
 const citedContext = () => Object.fromEntries(Object.entries(CX_KEY).map(([name, key]) => [name, gcT(key, { ada_a: ADA_A, ada_b: ADA_B })]));
 
 // the color key: one small line at the bottom of each page that uses colors, with only the colors that page draws and
-// a link to Documentation > Colors; pages without colors have none. glucose: the glucose values (display colors, with
-// the zone word) and the graph bands (the display card on Start); bands: the graph bands alone; lohi: a reading at the
+// a link to Documentation > Colors; pages without colors have none. glucose: the glucose values and the graph bands in
+// the one set of range colors, with the zone word (the display card on Start); bands: the graph bands alone; lohi: a
+// reading at the
 // sensor's limit (the LO / HI chip of the Statistics card, the LO / HI screen of the display card and the marks on the
 // graphs); faint_dots: the 7-day dots of the Change Over Time charts; green, red_status, amber, purple, gray: met / not
 // met, the banners (no current data, sensor expired, expiring, second source, warm-up), the notes of the 70% rule and
@@ -389,18 +390,19 @@ const startPage = ({ base, cfg, go, docsAt }) => ({
   ],
 });
 
-// ---------------------------------------------------------------- Today (consensus ranges)
-/** Return the Today page: the last 24 hours, the statistics table of the short periods and the four graphs. */
+// ---------------------------------------------------------------- Today
+/** Return the Today page: the last 24 hours, the statistics table of the short periods (consensus ranges) and the four
+ * graphs, whose range bands use the ranges in use, as the glucose value's color does. */
 const todayPage = ({ sub, cx }) => sub(gcT("strategy.page.today"), "today", "mdi:calendar-today", [
   section([{ type: "custom:glucocraft-banners" }]),
   section([{ type: "custom:glucocraft-readout", view: "today", hero: true }]),
   section([heading(gcT("strategy.today.statistics"), "mdi:table"),
     { type: "custom:glucocraft-stats-table", periods: ["6h", "24h", "7d", "14d"], basis: "consensus" }]),
   section([heading(gcT("strategy.today.graphs"), "mdi:chart-line"),
-    { type: "custom:glucocraft-history", hours: 6, title: gcT("strategy.graph.last_6_hours") },
-    { type: "custom:glucocraft-history", hours: 24, title: gcT("strategy.graph.last_24_hours") },
-    { type: "custom:glucocraft-history", hours: 168, title: gcT("strategy.graph.last_7_days") },
-    { type: "custom:glucocraft-history", hours: 336, title: gcT("strategy.graph.last_14_days") }]),
+    { type: "custom:glucocraft-history", hours: 6, basis: "in_use", title: gcT("strategy.graph.last_6_hours") },
+    { type: "custom:glucocraft-history", hours: 24, basis: "in_use", title: gcT("strategy.graph.last_24_hours") },
+    { type: "custom:glucocraft-history", hours: 168, basis: "in_use", title: gcT("strategy.graph.last_7_days") },
+    { type: "custom:glucocraft-history", hours: 336, basis: "in_use", title: gcT("strategy.graph.last_14_days") }]),
   how(gcT("strategy.today.about", cx)),
   // the graph bands, ✓ / ✗ and the data-quality warnings of the table, the banners
   footer(colorKey(["bands", "lohi", "light_gray", "green", "red_status", "amber", "purple"])),
@@ -600,7 +602,7 @@ const maintenancePage = ({ sub, cx, notes, docsAt }, hass) => {
 // ---------------------------------------------------------------- Settings Status (read-only; changed in Configure)
 // The Current Settings text: one Jinja template over the configuration attributes (`c`), built from the parts below,
 // one paragraph each, in this order: the ranges in use with the consensus ranges, the data, the sources, the sensor
-// limits, the formats, the regional settings, the summaries, the two sets of colors, the display, the sidebar, the
+// limits, the formats, the regional settings, the summaries, the range colors, the display, the sidebar, the
 // optional features, the weekly pages, the phones and the custom goals. Until the attributes are there it says that
 // it is waiting.
 const settingOn = () => gcT("strategy.settings.current.on");
@@ -720,19 +722,13 @@ const settingsSummariesPart = () => {
           { minutes: "c.notifications.no_data_notice_delay_minutes | default(30)" }) }) +
         ") if c.notifications and c.notifications.no_data_notice else " + jstr(off) + " }}" });
 };
-// the display colors in use (attribute zone_colors: the user's colors or the default palette), then the graph range
-// colors in use (attribute band_colors: the user's colors or the CGM Report's time-in-ranges colors), by the same zone
-// names; two paragraphs
+// the range colors in use (attribute zone_colors: the user's colors or the default palette, the CGM Report's
+// time-in-ranges colors; one set for the glucose value and the graph bands), by zone name; one paragraph
 const settingsColorsPart = () =>
   "{% set zc = c.zone_colors | default({}) %}{% set zn = " + jpairs(texts(ZONE_KEY)) + " %}" +
   gcT("strategy.settings.current.colors", { colors: "{% if zc %}{% for k, n in zn %}" +
     gcT("strategy.settings.current.zone_color", { zone: "{{ n }}", color: "{{ zc[k] }}" }) +
     "{{ ' · ' if not loop.last else '' }}{% endfor %}{% else %}" + gcT("strategy.settings.current.default_palette") +
-    "{% endif %}" }) + "\n\n" +
-  "{% set bc = c.band_colors | default({}) %}" +
-  gcT("strategy.settings.current.band_colors", { colors: "{% if bc %}{% for k, n in zn %}" +
-    gcT("strategy.settings.current.zone_color", { zone: "{{ n }}", color: "{{ bc[k] }}" }) +
-    "{{ ' · ' if not loop.last else '' }}{% endfor %}{% else %}" + gcT("strategy.settings.current.default_band_colors") +
     "{% endif %}" });
 // How the TREND column shows the trend (attribute trend_display, "arrow" / "word"), the two backgrounds ("theme" = the
 // Home Assistant theme, or "#RRGGBB"), Outline text and Fade the words when there is no current reading; then the

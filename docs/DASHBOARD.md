@@ -48,7 +48,7 @@ banners and the readouts), as on the wall panels, in the CGM Report, in the noti
 | Page | Address | Ranges | Content |
 |---|---|---|---|
 | Start | `/glucocraft-home/start` | — | The display card and the pages card |
-| Today | `/glucocraft-home/today` | Consensus | Statistics and graphs for 6 hours to 14 days |
+| Today | `/glucocraft-home/today` | Consensus (statistics); ranges in use (the graphs' range bands) | Statistics and graphs for 6 hours to 14 days |
 | Custom Ranges | `/glucocraft-home/custom` | Settings | Statistics and Change Over Time with the custom ranges and goals (optional) |
 | Consensus Ranges | `/glucocraft-home/consensus` | Consensus | Statistics and Change Over Time with the consensus ranges and targets |
 | CGM Report | `/glucocraft-home/report` | Consensus | The CGM Report, its PDF (Portable Document Format) and printing |
@@ -58,7 +58,9 @@ banners and the readouts), as on the wall panels, in the CGM Report, in the noti
 
 The consensus ranges are those of Battelino et al. (2019): in range 70–180 mg/dL (3.9–10.0 mmol/L), below 70 and 54
 mg/dL (3.9 and 3.0 mmol/L), above 180 and 250 mg/dL (10.0 and 13.9 mmol/L); the tight range is 70–140 mg/dL (3.9–7.8
-mmol/L) (Battelino et al., 2023). They apply on Today, Consensus Ranges and the CGM Report whatever the settings.
+mmol/L) (Battelino et al., 2023). They apply on Today's statistics table, Consensus Ranges and the CGM Report
+whatever the settings. The range bands of Today's graphs use the ranges in use, as the glucose value's color does: the
+ranges in the settings while the optional feature *Custom ranges and goals* is on, otherwise the consensus ranges.
 Values are shown in the display unit.
 
 **Start.** The display card (see [Display cards](#display-cards)) and, beside it, the pages card: a row for each report
@@ -70,8 +72,9 @@ screens and stacked on a phone. About This Page describes the sources, the range
 gap rule and LO / HI readings.
 
 **Today.** The headline gives the last 24 hours. *Statistics — Consensus Ranges* is a table for 6 hours, 24 hours, 7
-days and 14 days; *Graphs — Consensus Ranges* shows the graphs of the same four periods, each with its numbers, how it
-is drawn and a key to the range bands. A value is green where it meets its cited consensus target and red where it
+days and 14 days; *Graphs — Ranges in Use* shows the graphs of the same four periods, each with its numbers, how it
+is drawn and a key to the range bands; the bands are those of the ranges in use, so that a value has the color of the
+band it lies in, and the numbers above each graph are those of the consensus summary. A value is green where it meets its cited consensus target and red where it
 does not, an arithmetic comparison and not a clinical assessment, and only for periods of 14 days or more with at
 least 70% sensor active; values without a consensus target, and shorter periods, have no color. The consensus targets
 are time in range more than 70%, below 70 mg/dL (3.9 mmol/L) less than 4%, below 54 mg/dL (3.0 mmol/L) less than 1%,
@@ -184,7 +187,7 @@ compact, stacked layout in which no text is smaller than 14 px.
 
 The background of the display cards is the setting *Display card background* (the Home Assistant theme
 or a color, black by default); the text is black or white, whichever contrasts more, and the graphs stay on black. The
-zone colors, the graph range colors and *Outline text* are those of the wall panels ([PANELS.md](PANELS.md), Background
+range colors (one set for the glucose value and the graph bands) and *Outline text* are those of the wall panels ([PANELS.md](PANELS.md), Background
 and colors). Without a current reading the cards show words in the value's place, never a number, as the panels do:
 "Sensor warming up" during a sensor warm-up; while there is no current data (GlucoCraft's flag, or the card's own count
 of the reading's age), "Sensor expired" after the stated expiry, else "No current data", with the last reading and
@@ -215,7 +218,7 @@ ranges and goals* is on.
 | `custom:glucocraft-banners` | The banners, each only while it applies: no current data, sensor expired, sensor expiry within a day, sensor warm-up, second source in use, reading times ahead of the clock (shown in place of the no-current-data banner) | none |
 | `custom:glucocraft-readout` | The headline of a page | `view`: `today`, `consensus`, `personal` (Custom Ranges), `report` or `status` (Maintenance); `hero`: `true` for the headline with the status edge and ✓ / ✗; `path`: the address the card opens (without it, the card opens Home Assistant's details of its entity); without a `view`, `title` and `text`: a title and lines of its own (one line per line of the text) |
 | `custom:glucocraft-stats-table` | The statistics table for a set of periods | `periods`: a list of `6h`, `24h`, `7d`, `14d`, `30d`, `90d`, `180d` (default the first four); `basis`: `consensus` or `yours`; `warn_periods`: the periods whose not-enough-data note the table shows (default `periods`) |
-| `custom:glucocraft-history` | A glucose graph for one period, with its numbers and a key to the range bands | `hours`: the period in hours, for example `6`, `24`, `168`, `336`, `720`, `2160` or `4320` (default `24`); `basis`: `consensus` or `yours`; `title`; `height` in pixels (default `240`) |
+| `custom:glucocraft-history` | A glucose graph for one period, with its numbers and a key to the range bands | `hours`: the period in hours, for example `6`, `24`, `168`, `336`, `720`, `2160` or `4320` (default `24`); `basis`: `consensus`, `yours` or `in_use` (the range bands in the ranges in use, the numbers those of the consensus summary, as on Today); `title`; `height` in pixels (default `240`) |
 | `custom:glucocraft-daily-range` | Each calendar day's mean, lowest and highest reading | `days`: 1 to 200 (default `14`); `basis`: `consensus` or `yours`; `title`; `height` in pixels (default `220`) |
 | `custom:glucocraft-change` | Change Over Time: the last 4 weeks compared with 9–13 and 22–26 weeks ago | `basis`: `consensus` or `personal` |
 | `custom:glucocraft-change-chart` | Change Over Time: one measure over 26 weeks | `metric`: `tir` (the default), `titr`, `below`, `very_low`, `above`, `very_high`, `mean`, `sd`, `cv`, `gmi`, `gri` or `min` (lowest and highest); `basis`: `consensus` or `personal` |
@@ -270,10 +273,12 @@ goal (not a result); amber, sensor expiry within 24 hours, the second source in 
 yet (less than 70% sensor active) or a CSV export in progress; purple, waiting (sensor warm-up, no data yet); neutral
 gray, a chart without a target or goal (and #9E9E9E, the display card's status bar and the Maintenance headline while
 the status has no color); light gray, the lowest to the highest reading in the graphs. Green and red are an arithmetic comparison, not an
-assessment. The glucose values, and the LO / HI mark of a reading at the sensor's limit, use the display colors of the
-settings (by default lows in red and highs in blue), as do the marks along a graph's bottom or top edge for readings
-at the sensor's limit, and the range bands of the graphs the graph range colors (by
-default the time-in-ranges colors of the CGM Report). The color key of each page lists only the colors that page
+assessment. The glucose values, the LO / HI mark of a reading at the sensor's limit, the marks along a graph's bottom
+or top edge for readings at the sensor's limit and the range bands of the graphs use one set of range colors, the
+display colors of the settings, so that a value always has the color of the band it lies in; by default the
+time-in-ranges colors of the CGM Report: dark red very low, red low, green in range, light green the tight range,
+yellow high and orange very high. The high yellow is close to the status amber and the low red to the status red: the
+color keys name both meanings, and the zone word and the status words tell them apart. The color key of each page lists only the colors that page
 draws. ✓ / ✗, the zone word under the glucose
 value (in every setting), the status words, the icon and the line of the Maintenance button and the numbered graph
 axes carry the same information as the colors ([ACCESSIBILITY.md](ACCESSIBILITY.md), rule 1).

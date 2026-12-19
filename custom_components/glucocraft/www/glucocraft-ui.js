@@ -27,7 +27,7 @@
  * Look (without card_mod): status colors only where they mean something; headlines
  * with a 6-px edge and a gradient in the status color; banners with a 6-px edge and a 10 % tint.
  */
-const GCUI_VERSION = "0.0.1";
+const GCUI_VERSION = "0.0.2";
 // The language catalogues (glucocraft-i18n.js, served next to this file): every text comes from them, in Home
 // Assistant's language with English as the fallback. The card waits for gcI18nLoad before its first render.
 const GC_I18N_AREAS = ["frontend"];
@@ -44,8 +44,8 @@ const { settings: GC, applyRegional, round, nf, dtx, shownAgainst, nfAt, MGDL_PE
   gmiMmolFromMean, gmiPctToMmol, setTimeZone, zoneParts, zoneTime, zoneDate, sameZoneDay, clockStr, hourLabel, numDate,
   weekdayName, esc, gcSpeakNumber, gcSpeak, gcSpeakA1c,
   gcSpeakAge, gcSpeakTrend, gcSpeakLimit, gcLimitParts, gcLimitSaid, gcSpeakText, gcRender, GAP_WINDOW,
-  gcGaps, gcGapIn, gcRunIn, first, gcRangeAreas,
-  ZONE_DEFAULT, BAND_DEFAULT, gcPalette, gcOnColor, css: GC_CSS, gcFile, gDelta, gcAxisText, gcLimitMarks,
+  gcGaps, gcGapIn, gcRunIn, first, gcRangeAreas, gcRangeBands,
+  ZONE_DEFAULT, gcPalette, gcOnColor, css: GC_CSS, gcFile, gDelta, gcAxisText, gcLimitMarks,
   ENOUGH_DATA_PCT, gcEnoughDataWait, GC_CONS_GOAL, gcMeets, gcGapThreshold, gcFit, gcGridStep, gcFileFailed,
   gcNavigate, gcPlainClick, gcNewFailure, gcCap, CONS_RANGES, RETENTION_DAYS } = globalThis.glucocraftShared;
 // the language of the texts in use, for the lang attributes ("en" until a catalogue is loaded)
@@ -64,12 +64,11 @@ const stc = (col) => `color-mix(in srgb, ${col} 50%, var(--primary-text-color))`
 // Assistant's default themes (green on the light theme's #E5E5E5: 3.67:1; the status color itself: 2.62:1)
 const statusEdge = (col) => `color-mix(in srgb, ${col} 80%, var(--gp-fg))`;
 const NEUTRAL = "#616161";   // charts without a target or goal: neutral, no meaning
-// The range colors (zone_colors: the LO / HI marks and everything else that names a zone by color) and the graph band
-// colors (band_colors: the range bands of the graphs and their key), published on sensor.glucocraft_configuration and
-// read in GCBase; the defaults of glucocraft-shared.js until they arrive
+// The range colors (zone_colors, published on sensor.glucocraft_configuration and read in GCBase: one set for the
+// glucose value, the LO / HI marks, the range bands of the graphs and their key, and everything else that names a zone
+// by color); the defaults of glucocraft-shared.js until they arrive
 const gcZoneColors = (published) => gcPalette(ZONE_DEFAULT, published);
-const gcBandColors = (published) => gcPalette(BAND_DEFAULT, published);
-let ZONE = { ...ZONE_DEFAULT }, BAND = { ...BAND_DEFAULT };
+let ZONE = { ...ZONE_DEFAULT };
 // black or white text on a colored area "#RRGGBB", whichever has the higher contrast (glucocraft-shared.js gcOnColor)
 const onColorHex = (hex) => (gcOnColor(parseInt(String(hex).slice(1), 16)) ? "#ffffff" : "#000000");
 const AGP = CONS_RANGES;   // the consensus ranges in mg/dL (glucocraft-shared.js)
@@ -155,7 +154,9 @@ const gStepOf = () => (isMmol() ? 0.1 : 1);
 const gcUpToShown = (a, b) => (round(gShown(b) - gStepOf(), 1) < gShown(a) ? null : gUpTo(a, b));
 const gcFromShown = (a, b) => (round(gShown(a) + gStepOf(), 1) > gShown(b) ? null : gFrom(a, b));
 const gCv = (v) => (isNum(v) && isMmol() ? v / MGDL_PER_MMOLL : v);                                // plotting value
-const gR = (r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, isMmol() ? gv(v) : v]));
+// the ranges (mg/dL) in the plotting unit, exact (gCv, as the line's values; never rounded to the display step, so that
+// a value exactly at a limit is drawn exactly at the band's edge: 70 mg/dL is 3.885 mmol/L on the line, not 3.9)
+const gR = (r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, gCv(v)]));
 // the weekday's short name, a word of the catalogue (LANGUAGE_STYLE rule 12, as the display card's), then the date in
 // the date format of the settings (glucocraft-shared.js weekdayName, numDate)
 const dayShort = (d) => `${weekdayName(d, true)} ${numDate(d)}`;
@@ -299,9 +300,8 @@ class GCBase extends HTMLElement {
     // every time and date in Home Assistant's time zone (the axes, the banners, the readouts), as on the panels, in
     // the CGM Report and in the notifications
     setTimeZone(hass.config?.time_zone);
-    // the range colors and the graph range colors in use (kept during a reload; the defaults until they arrive)
+    // the range colors in use (kept during a reload; the defaults until they arrive)
     if (ca.zone_colors) ZONE = gcZoneColors(ca.zone_colors);
-    if (ca.unit) BAND = gcBandColors(ca.band_colors);
     // drawn again when a watched entity changed, and every minute for a card whose content depends on the time
     const sig = this.watch().map((e) => hass.states[e]?.last_updated || "-").join("|") + `|${GC.tz}`;
     if (sig !== this._sig || (this.timed() && Date.now() - (this._drawn || 0) > 60e3)) {
@@ -357,8 +357,12 @@ class GCBase extends HTMLElement {
   activeOk(p, custom = false) { const a = this.summary(p, custom); return !!a && gcActiveOk(a.sensor_active_ok); }
   nav(path) { gcNavigate(path); }
   more(e) { this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: e }, bubbles: true, composed: true })); }
+  // The range limits of a card (mg/dL): "yours" (Custom Ranges) and "in_use" (the Today graphs) the ranges in use, as
+  // the display cards and the panels color the glucose value with them (the configuration sensor's "ranges": the
+  // ranges in the settings while Custom ranges and goals is on, otherwise the consensus ranges); any other basis the
+  // consensus ranges. "in_use" changes only the range bands: its numbers stay those of the consensus summary.
   ranges(basis) {
-    if (basis !== "yours") return { ...AGP };
+    if (basis !== "yours" && basis !== "in_use") return { ...AGP };
     const r = this.cfg().ranges; return r ? { ...r } : { ...AGP };
   }
   // The lowest and highest measured reading of a period as shown (mg/dL in; a reading at the sensor's limit is no
@@ -1486,7 +1490,7 @@ class GlucoCraftHistory extends GCGraph {
     if (!bf) return;
     const dl = hours <= 24 ? await gcFile(this._hass, "delta") : null;
     // the content: an unchanged graph stays in place (gcRender)
-    const rm = this.ranges(this._cfg.basis), r = gR(rm);   // mg/dL for the key, display unit for drawing
+    const rm = this.ranges(this._cfg.basis), r = gR(rm);   // mg/dL for the key, the plotting unit (exact) for drawing
     const end = hours <= 24 ? Math.floor(Date.now() / 1000) : bf.fetched, start = end - hours * 3600;
     const slots = Math.min(W, 600), long = hours > 24;
     const { gaps, uniq, lo, hi, avg, mn, mx, cnt, fT, lT } = this.series(bf, dl, start, end, slots, long,
@@ -1497,7 +1501,7 @@ class GlucoCraftHistory extends GCGraph {
     // the chart's one-sentence description for screen readers (ACCESSIBILITY.md rule 4: charts are never silent)
     const said = this.describe(title, hours, uniq);
     let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:block;font-family:Roboto,sans-serif" role="img" aria-label="${esc(said)}"><rect width="${W}" height="${H}" fill="#0a0a0a"/>`;
-    svg += this.bands(r, y, W);
+    svg += this.bands(r, y, W, H);
     // the value labels in one format per axis (gcAxisText: "7.0" / "6.5" / "6.0" in mmol/L at a step of 0.5)
     const st = Math.max(isMmol() ? 0.5 : 10, this.step(gmin, gmax, 5));
     for (let k = Math.ceil(gmin / st - 1e-9); k * st <= gmax + 1e-9; k++) {
@@ -1558,15 +1562,12 @@ class GlucoCraftHistory extends GCGraph {
     }
     return runs;
   }
-  // the seven range bands in the graph range colors, 60 % over the chart's black. r: the ranges in the display unit;
-  // y: display value -> y
-  bands(r, y, W) {
-    return [[Infinity, r.very_high, "very_high"], [r.very_high, r.high, "high"], [r.high, r.tight_high, "near_high"],
-      [r.tight_high, r.tight_low, "tight_range"], [r.tight_low, r.low, "near_low"], [r.low, r.very_low, "low"],
-      [r.very_low, -Infinity, "very_low"]].map(([a, b, zone]) => {
-      const ya = y(a), yb = y(b);
-      return yb > ya ? `<rect x="0" y="${ya}" width="${W}" height="${yb - ya}" fill="${BAND[zone]}" fill-opacity="0.6"/>` : "";
-    }).join("");
+  // the seven range bands in the range colors (the colors of the glucose value), 60 % over the chart's black, with
+  // the edges of GlucoCraft's zone rule (glucocraft-shared.js gcRangeBands: a value exactly at a limit lies in the band
+  // of its zone). r: the ranges in the plotting unit, exact (gR); y: plotting value -> y; W, H: the chart's size
+  bands(r, y, W, H) {
+    return gcRangeBands(r, y, H).map(([ya, yb, zone]) =>
+      `<rect x="0" y="${ya}" width="${W}" height="${yb - ya}" fill="${ZONE[zone]}" fill-opacity="0.6"/>`).join("");
   }
   // the key to the bands, under the graph's title: each band's color with its limits (mg/dL in r), in the numbers of
   // the display unit; the in-range bands outside the tight range only where the tight range does not reach the in-range
@@ -1579,7 +1580,7 @@ class GlucoCraftHistory extends GCGraph {
       ["near_high", gcFromShown(r.tight_high, r.high)],
       ["high", gcFromShown(r.high, r.very_high)], ["very_high", gcT("ui.band_key.over", { value: gs(r.very_high) })]]
       .filter(([, t]) => t !== null)
-      .map(([zone, t]) => `<span class="k"><i style="background:${BAND[zone]}"></i>${gcSay(t)}</span>`).join("");
+      .map(([zone, t]) => `<span class="k"><i style="background:${ZONE[zone]}"></i>${gcSay(t)}</span>`).join("");
   }
   // "Glucose — Last 6 Hours: lowest 58, highest 160, mean 110 milligrams per deciliter.": the same mean, lowest and
   // highest as the numbers shown above the graph (the period's summary sensor: the time-weighted mean), in the display
@@ -2190,7 +2191,7 @@ class GlucoCraftDailyRange extends GlucoCraftHistory {
     const box = this.shadowRoot.querySelector(".g");
     const got = await this.dailyData(box, title, days);
     if (!got) return;
-    const r = this.ranges(this._cfg.basis), rd = gR(r);   // mg/dL for the key, display unit for drawing
+    const r = this.ranges(this._cfg.basis), rd = gR(r);   // mg/dL for the key, the plotting unit (exact) for drawing
     // the values in the display unit, unrounded
     const num = (v) => (isNum(v) ? v : NaN);
     // each day at its noon in Home Assistant's time zone (the zone of GlucoCraft's days), for its date label
@@ -2203,7 +2204,7 @@ class GlucoCraftDailyRange extends GlucoCraftHistory {
     // the chart's one-sentence description for screen readers (ACCESSIBILITY.md rule 4)
     const said = this.describeDays(title, D);
     let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:block;font-family:Roboto,sans-serif" role="img" aria-label="${esc(said)}"><rect width="${W}" height="${H}" fill="#0a0a0a"/>`;
-    svg += this.bands(rd, y, W);
+    svg += this.bands(rd, y, W, H);
     const st = Math.max(isMmol() ? 0.5 : 10, this.step(gmin, gmax, 5));
     // the value labels in one format per axis (gcAxisText)
     for (let k = Math.ceil(gmin / st - 1e-9); k * st <= gmax + 1e-9; k++) {

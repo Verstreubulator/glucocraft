@@ -61,7 +61,7 @@
  * page to return to 6 h; back to 6 h after 180 s without use, like the panel (the card option return_to_first_page:
  * false turns this off).
  */
-const GCDC_VERSION = "0.0.1";
+const GCDC_VERSION = "0.0.2";
 // The language catalogues (glucocraft-i18n.js, served next to this file): every text comes from them, in Home
 // Assistant's language with English as the fallback. The card waits for gcI18nLoad before its first render.
 const GC_I18N_AREAS = ["frontend"];
@@ -79,7 +79,7 @@ const { settings: GC, applyRegional, round, nf, dtx, shownAgainst, MGDL_PER_MMOL
   gmiPctToMmol, gmiMmolToPct, setTimeZone, zoneParts, zoneHourStart, clockStr, hourLabel, weekdayName, dayMonth, numDate, esc,
   gcSpeakNumber, gcSpeak, gcSpeakA1c,
   gcSpeakAge, gcSpeakTrend, gcSpeakLimit, gcLimitSaid, gcSpeakText, GAP_WINDOW,
-  gcGaps, gcGapIn, gcRunIn, first, gcRangeAreas, gcLimitMarks, ZONE_DEFAULT, BAND_DEFAULT, gcPalette, gcFile,
+  gcGaps, gcGapIn, gcRunIn, first, gcRangeAreas, gcRangeBands, gcLimitMarks, ZONE_DEFAULT, gcPalette, gcFile,
   gcFit, gcGridStep, gcGapThreshold, gcNewFailure, gcCap: cap, CONS_RANGES, css: GC_CSS, gcAxisText,
   // text on a colored area: black or white, whichever has the higher contrast with that color (WCAG 2.2), so that the
   // status bar's text stays readable for every status color
@@ -234,17 +234,15 @@ const C = {
 // and the graph layout.
 const hexNum = (h) => (typeof h === "string" && /^#[0-9a-f]{6}$/i.test(h)) ? parseInt(h.slice(1), 16) : NaN;
 
-// The range colors (zone_colors: the glucose value, LO / HI and everything else that names a zone by color) and the
-// graph range colors (band_colors: the range bands of the graphs, 60 % over the graph's black), published on
-// sensor.glucocraft_configuration, as numbers (0xRRGGBB; the dashboard cards keep them as "#RRGGBB" texts); the
-// defaults of glucocraft-shared.js until the attributes arrive (the moment of a reload) and for a zone whose published
-// color is not a valid "#RRGGBB" value
+// The range colors (zone_colors, published on sensor.glucocraft_configuration: one set for the glucose value, LO / HI,
+// the limit marks and the range bands of the graphs, so that the value has the color of the band it is drawn in), as
+// numbers (0xRRGGBB; the dashboard cards keep them as "#RRGGBB" texts); the defaults of glucocraft-shared.js until the
+// attribute arrives (the moment of a reload) and for a zone whose published color is not a valid "#RRGGBB" value
 const gcNumbers = (colors) => Object.fromEntries(Object.entries(colors).map(([zone, c]) => [zone, hexNum(c)]));
 const gcZoneColorNumbers = (published) => gcNumbers(gcPalette(ZONE_DEFAULT, published));
-const gcBandColorNumbers = (published) => gcNumbers(gcPalette(BAND_DEFAULT, published));
 // the colors in use, refreshed from the configuration sensor on every update (one installation: see glucocraft-shared.js
 // settings)
-let ZC = gcZoneColorNumbers(), BC = gcBandColorNumbers();
+let ZC = gcZoneColorNumbers();
 // The zone word under the glucose value, in every setting (color is never the only cue): a word for every zone, from
 // the attribute display_word of the Last glucose reading sensor, else zone_label (outside the range only), else these
 // words. Each zone: [the word on screen, the word within a sentence of the text description].
@@ -516,11 +514,10 @@ class GlucoCraftDisplayCard extends HTMLElement {
     applyRegional(ca);
     // every time in Home Assistant's time zone (the clock, the axes, the time of the last reading), as on the panels
     setTimeZone(hass.config?.time_zone);
-    // the range colors, the graph range colors and the card's colors in use; kept while the configuration sensor has no
-    // attributes (GlucoCraft reloading)
+    // the range colors and the card's colors in use; kept while the configuration sensor has no attributes (GlucoCraft
+    // reloading)
     if (ca.zone_colors) ZC = gcZoneColorNumbers(ca.zone_colors);
     if (ca.unit) {
-      BC = gcBandColorNumbers(ca.band_colors);
       const bg = ca.card_background;
       GC_CARD_BG = bg === "theme" || !isNaN(hexNum(bg)) ? bg : CARD_BG_DEFAULT;
       GC_CARD_FG = hexNum(ca.card_foreground);
@@ -552,7 +549,7 @@ class GlucoCraftDisplayCard extends HTMLElement {
     // a Repairs notice open or closed (the configuration's attention, kept while it has no attributes) redraws too
     if (ca.unit) this._attention = ca.attention === true;
     const sig = ids.map((e) => { const s = hass.states[e]; return s ? `${s.state}|${s.last_updated}` : "-"; }).join(";") +
-      `;${GC.time};${GC.date};${GC.dec};${GC.a1c};${GC.mmol};${GC.tz};${!!this._bf};${Object.values(ZC).join(",")};${Object.values(BC).join(",")}` +
+      `;${GC.time};${GC.date};${GC.dec};${GC.a1c};${GC.mmol};${GC.tz};${!!this._bf};${Object.values(ZC).join(",")}` +
       `;${GC_OUTLINE};${GC_FLASH};${GC_TREND_WORD};${!!this._attention}`;
     if (sig === this._sig) return;
     this._sig = sig;
@@ -1814,20 +1811,20 @@ class GlucoCraftDisplayCard extends HTMLElement {
   /**
    * Draw a graph's background: the range bands, the grid and the title.
    *
-   * Graphs are always on black, like the wall panels, whatever the card's background: the bands in the graph band
-   * colors (band_colors) at 60 % over black, white line and labels.
+   * Graphs are always on black, like the wall panels, whatever the card's background: the bands in the range colors
+   * (zone_colors, the colors of the glucose value) at 60 % over black, white line and labels. The band edges follow
+   * GlucoCraft's zone rule at every limit (glucocraft-shared.js gcRangeBands): the line of a value exactly at a limit
+   * lies in the band of the value's zone.
    */
   _bgAndGrid(sc, r, title) {
     const { GX, GY, GW, GH } = this.L;
     const { gmin, gmax, yOf } = sc;
     let out = `<svg x="${GX}" y="${GY}" width="${GW}" height="${GH}" viewBox="0 0 ${GW} ${GH}" overflow="hidden">` +
               `<rect width="${GW}" height="${GH}" fill="#0a0a0a"/>`;
-    // the seven range bands in the graph range colors (data-band names the zone)
-    [[0, yOf(r.cmax), "very_high"], [yOf(r.cmax), yOf(r.nmax), "high"], [yOf(r.nmax), yOf(r.imax), "near_high"],
-     [yOf(r.imax), yOf(r.imin), "tight_range"], [yOf(r.imin), yOf(r.nmin), "near_low"], [yOf(r.nmin), yOf(r.cmin), "low"],
-     [yOf(r.cmin), GH, "very_low"]].forEach(([a, b, zone]) => {
-      const ys = Math.max(a, 0), ye = Math.min(b, GH);
-      if (ys < ye) out += `<rect x="0" y="${ys}" width="${GW}" height="${ye - ys}" fill="${hex(BC[zone])}" fill-opacity="0.6" data-band="${zone}"/>`;
+    // the seven range bands in the range colors (data-band names the zone); the ranges in mg/dL, as the line
+    gcRangeBands({ very_low: r.cmin, low: r.nmin, tight_low: r.imin, tight_high: r.imax, high: r.nmax, very_high: r.cmax },
+      yOf, GH).forEach(([ys, ye, zone]) => {
+      out += `<rect x="0" y="${ys}" width="${GW}" height="${ye - ys}" fill="${hex(ZC[zone])}" fill-opacity="0.6" data-band="${zone}"/>`;
     });
     const sf = GC.mmol ? MGDL_PER_MMOLL : 1;          // grid in the display unit, positions in mg/dL
     const step = GC.mmol ? ([0.5, 1, 2, 5, 10].find((x) => x >= (gmax - gmin) / sf / 5) || 10) : Math.max(10, gcGridStep(gmin, gmax, 5));

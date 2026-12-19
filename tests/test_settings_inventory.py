@@ -24,7 +24,6 @@ WWW = PKG / "www"
 
 # key -> (allowed values, default, the modules that read it)
 ZONE_KEYS = tuple(C.CONF_ZONE_COLORS.values())
-BAND_KEYS = tuple(C.CONF_BAND_COLORS.values())
 INVENTORY: dict[str, tuple[tuple, object, tuple[str, ...]]] = {
     # ---- sources
     C.CONF_GLUCOSE_ENTITY: (("<sensor entity>",), None, ("coordinator.py",)),
@@ -48,7 +47,6 @@ INVENTORY: dict[str, tuple[tuple, object, tuple[str, ...]]] = {
     C.CONF_DISPLAY_CARD: (("square", "rectangular"), "square", ("coordinator.py", "panel_notice.py")),
     C.CONF_TREND_DISPLAY: (C.TREND_DISPLAY_OPTIONS, "arrow", ("coordinator.py",)),
     **{k: (("#RRGGBB", None), None, ("const.py",)) for k in ZONE_KEYS},
-    **{k: (("#RRGGBB", None), None, ("settings.py",)) for k in BAND_KEYS},
     C.CONF_CARD_BACKGROUND: (("#RRGGBB", "theme"), C.DEFAULT_CARD_BACKGROUND, ("settings.py", "coordinator.py")),
     C.CONF_PANEL_BACKGROUND: (("#RRGGBB",), C.DEFAULT_PANEL_BACKGROUND, ("settings.py", "coordinator.py")),
     C.CONF_TEXT_OUTLINE: ((False, True), False, ("coordinator.py",)),
@@ -104,8 +102,11 @@ def _const_setting_keys() -> dict[str, str]:
 def test_every_setting_key_of_const_is_in_the_inventory():
     for name, key in _const_setting_keys().items():
         assert key in INVENTORY or key in NOT_SETTINGS, f"{name} = {key!r}: add it to the matrix"
-    for key in (*ZONE_KEYS, *BAND_KEYS):
+    for key in ZONE_KEYS:
         assert key in INVENTORY
+    # the graph range colors of earlier versions are no setting: read only to be carried over into the display colors
+    # (const.zone_colors, settings.known_entry_data), never stored again
+    assert not set(C.LEGACY_BAND_COLOR_KEYS.values()) & set(INVENTORY)
 
 
 def test_every_key_the_screens_store_is_in_the_inventory():
@@ -124,8 +125,8 @@ def test_each_named_reader_reads_the_key(key):
     const_names = [n for n, v in _const_setting_keys().items() if v == key]
     for module in INVENTORY[key][2]:
         src = (PKG / module).read_text(encoding="utf-8")
-        if key in ZONE_KEYS or key in BAND_KEYS:
-            assert ("CONF_ZONE_COLORS" if key in ZONE_KEYS else "CONF_BAND_COLORS") in src, (key, module)
+        if key in ZONE_KEYS:
+            assert "CONF_ZONE_COLORS" in src, (key, module)
             continue
         assert any(re.search(rf"\b{n}\b", src) for n in const_names) or f'"{key}"' in src, (key, module)
 

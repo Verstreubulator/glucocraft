@@ -977,3 +977,44 @@ class TestImportByDay:
         assert got == whole and len(spans) > 12
         assert all(b - a <= 86400 + 1 for a, b in spans)
         assert (boundary - 30, 151.0, None) in got
+
+    def test_a_value_written_again_on_a_part_boundary_stays_out(self):
+        """A source without measurement times: the copy of the last value written as Home Assistant started, recorded
+        exactly where a part ends, is read by both parts and stays no reading (the second part does not parse it
+        again, compared with itself); the rows are those of one read."""
+        import asyncio
+        from zoneinfo import ZoneInfo
+
+        tz = ZoneInfo("America/Los_Angeles")
+        now = 1_760_000_000
+        boundary = hi.retention_start(now, tz, 2) + 86400  # where the first part ends
+
+        def rec(value, updated, changed=None):
+            return types.SimpleNamespace(
+                state=value,
+                attributes={},
+                last_updated=datetime.fromtimestamp(updated, UTC),
+                last_changed=datetime.fromtimestamp(changed or updated, UTC),
+            )
+
+        states = [
+            rec("118", boundary - 900),
+            rec("120", boundary - 600),
+            rec("120", boundary),  # written again as Home Assistant started: created afresh, no reading
+            rec("125", boundary + 300),
+        ]
+
+        async def fetch(a, b):
+            lo, hi_ = datetime.fromtimestamp(a, UTC), datetime.fromtimestamp(b, UTC)
+            return [s for s in states if lo <= s.last_updated <= hi_]
+
+        def rows_of(before):
+            def to_rows(part, newest):
+                return hi.rows_from_states(part, False, True, {}, now=now, after=newest, before=before)
+
+            return to_rows
+
+        got = asyncio.run(hi.async_rows_kept(fetch, rows_of([hi.HISTORY_START, False]), now, tz, 2))
+        whole = rows_of([hi.HISTORY_START, False])(states, None)
+        assert got == whole
+        assert [r[0] for r in got] == [boundary - 900, boundary - 600, boundary + 300]

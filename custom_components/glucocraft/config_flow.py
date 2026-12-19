@@ -6,8 +6,8 @@ any; kept.py), the sources and the units and notifications, and creates the entr
 features start off (Custom ranges and goals, Separate statistics entities). The options flow (Configure) is a menu
 of screens by topic, each of which saves only its own fields; the Glucose ranges and Custom goals
 screens are in the menu only while Custom ranges and goals is on (Configure > Optional features). Every field has a
-short label and an explanation under it (strings.json "data" and "data_description"); the second source and the
-graph range colors are collapsed sections, flattened before saving, so that every setting keeps its stored key.
+short label and an explanation under it (strings.json "data" and "data_description"); the second source is a
+collapsed section, flattened before saving, so that every setting keeps its stored key.
 
 Every setting, from the setup and from Configure alike, is kept in the entry's data, so that there is one place to
 read and one module that validates it (settings.py); the entry's options stay empty. This is not Home Assistant's
@@ -30,9 +30,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    BAND_COLORS,
     CARD_BACKGROUND_THEME,
-    CONF_BAND_COLORS,
     CONF_CARD_BACKGROUND,
     CONF_CUSTOM_RANGES_AND_GOALS,
     CONF_DATE_FORMAT,
@@ -78,6 +76,7 @@ from .const import (
     DOMAIN,
     ENTRY_MINOR_VERSION,
     ENTRY_VERSION,
+    LEGACY_BAND_COLOR_KEYS,
     TREND_DISPLAY_ARROW,
     ZONE_COLORS,
     zone_colors,
@@ -85,7 +84,6 @@ from .const import (
 from .contrast import contrast_note, shared_colors_note
 from .flow_helpers import _send_phone_test, _source_platform, is_glucocraft_entity, printer_address_valid
 from .flow_schemas import (
-    CONF_BAND_COLORS_RESET,
     CONF_COLORS_RESET,
     FEATURE_SWITCHES,
     FIELD_CARD_BACKGROUND_COLOR,
@@ -129,7 +127,6 @@ from .settings import (
     RANGE_ORDER,
     RANGE_PAIRS,
     REGIONAL_OPTIONS,
-    band_colors,
     custom_ranges_on,
     known_entry_data,
     sensor_limit_conflicts,
@@ -337,12 +334,11 @@ def _palette_from_input(
 
 
 def _colors_from_input(user_input: dict[str, Any], stored: dict[str, Any] | None = None) -> dict[str, str | None]:
-    """The colors to store from the flattened input of the Display card and wall panels screen: the zone colors, the
-    graph range colors and the two backgrounds (card_background "theme" or "#RRGGBB"; a color picker left empty keeps
-    the stored background)."""
+    """The colors to store from the flattened input of the Display card and wall panels screen: the range colors (one
+    set for the glucose value and the graph bands) and the two backgrounds (card_background "theme" or "#RRGGBB"; a
+    color picker left empty keeps the stored background)."""
     out = {
         **_palette_from_input(user_input, CONF_ZONE_COLORS, ZONE_COLORS, CONF_COLORS_RESET),
-        **_palette_from_input(user_input, CONF_BAND_COLORS, BAND_COLORS, CONF_BAND_COLORS_RESET),
     }
     if user_input.get(CONF_CARD_BACKGROUND) == CARD_BACKGROUND_THEME:
         out[CONF_CARD_BACKGROUND] = CARD_BACKGROUND_THEME
@@ -552,8 +548,8 @@ class GlucoCraftOptionsFlow(OptionsFlow):
         )
 
     async def async_step_displays(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Display card and wall panels: the card layout, how the trend is shown, the zone colors, the graph range
-        colors, the backgrounds, Outline text, Fade the words when there is no current reading, the range set of the
+        """Display card and wall panels: the card layout, how the trend is shown, the range colors (the glucose value
+        and the graph bands), the backgrounds, Outline text, Fade the words when there is no current reading, the range set of the
         weekly pages (only while it can differ) and a new wall-panel address. The description shows the contrast of the
         saved colors (contrast.contrast_note), which changes no color."""
         data = dict(self._entry.data)
@@ -569,15 +565,15 @@ class GlucoCraftOptionsFlow(OptionsFlow):
             if values.get(CONF_REGENERATE_PANEL_WEBHOOK):
                 self._updates[CONF_REGENERATE_PANEL_WEBHOOK] = True
             return await self._async_finish()
-        zones, bands = zone_colors(data), band_colors(data)
+        zones = zone_colors(data)
         return self.async_show_form(
             step_id="displays",
             data_schema=_displays_schema(data),
             description_placeholders={
                 "contrast_note": contrast_note(
-                    zones, bands, setting(data, CONF_CARD_BACKGROUND), setting(data, CONF_PANEL_BACKGROUND)
+                    zones, setting(data, CONF_CARD_BACKGROUND), setting(data, CONF_PANEL_BACKGROUND)
                 )
-                + shared_colors_note(zones, bands),
+                + shared_colors_note(zones),
                 "panel_address": _panel_address_text(data),
             },
         )
@@ -623,7 +619,12 @@ class GlucoCraftOptionsFlow(OptionsFlow):
         data and reloads the entry here; the empty options entry it returns only closes the flow.
         """
         new_data = {**self._entry.data, **self._updates}
-        for k in (*CONF_ZONE_COLORS.values(), *CONF_BAND_COLORS.values()):  # a zone without a color of its own
+        if any(k in self._updates for k in CONF_ZONE_COLORS.values()):
+            # the colors screen showed a graph color of an earlier version as the zone's color (const.zone_colors), so
+            # the choice just saved replaces it: the old key must not be carried over again (settings.known_entry_data)
+            for k in LEGACY_BAND_COLOR_KEYS.values():
+                new_data.pop(k, None)
+        for k in CONF_ZONE_COLORS.values():  # a zone without a color of its own
             if new_data.get(k) is None:  # uses its palette's default
                 new_data.pop(k, None)
         if new_data.pop(CONF_REGENERATE_PANEL_WEBHOOK, False):

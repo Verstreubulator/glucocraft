@@ -25,7 +25,6 @@ from homeassistant.helpers import selector
 from .const import (
     CARD_BACKGROUND_THEME,
     CONF_A1C_UNIT,
-    CONF_BAND_COLORS,
     CONF_CARD_BACKGROUND,
     CONF_CUSTOM_RANGES_AND_GOALS,
     CONF_DATE_FORMAT,
@@ -196,8 +195,7 @@ def _source_selector(hass: HomeAssistant) -> selector.EntitySelector:
 # section's key; _flatten puts them back at the top level, so the stored keys never change. A selector cleared inside a
 # section is missing from the nested input, as at the top level, and is stored as None by the step.
 SECTION_SECOND_SOURCE = "second_source"
-SECTION_GRAPH_COLORS = "graph_colors"
-SECTIONS = (SECTION_SECOND_SOURCE, SECTION_GRAPH_COLORS)
+SECTIONS = (SECTION_SECOND_SOURCE,)
 SECOND_SOURCE_FIELDS = (CONF_SECONDARY_ENTITY, *SECONDARY_LIMITS, CONF_SECONDARY_TIME_ATTR)
 
 
@@ -224,10 +222,9 @@ def _section_errors(errors: dict[str, str]) -> dict[str, str]:
 
 
 # ---- the display colors (stored as "#RRGGBB"; the color picker works in RGB): the seven zone colors with their reset
-# box, the seven graph range colors with theirs (in the collapsed section Graph range colors), the card background and
+# box (one set: the glucose value and the graph bands), the card background and
 # the wall-panel background
 CONF_COLORS_RESET = "colors_reset"
-CONF_BAND_COLORS_RESET = "band_colors_reset"
 # The card background is "theme" or a color. A Home Assistant form cannot show or hide a field by another field's
 # value, so the choice is a list of two options, "Home Assistant theme" and "The color below", followed by a color
 # picker that is used only with the second; one color picker alone could not express "the theme", and a text field
@@ -439,13 +436,11 @@ def _goals_schema(goals: dict[str, Any]) -> vol.Schema:
 
 def _displays_schema(current: dict[str, Any]) -> vol.Schema:
     """Display card and wall panels: the card layout and how the trend is shown; one color picker per zone,
-    set to the color in use, and a box that restores the default palette; the collapsed section Graph range colors
-    (one picker per graph band and a box that restores the default graph colors); the display card background (the
-    Home Assistant theme or a color) and the wall-panel background; Outline text; Fade the words when there is no
-    current reading; the range set of the weekly pages,
-    only while it can differ (_weekly_pages_offered); the box that creates a new wall-panel address. Every color is
-    shown as the validated setting in use (settings.setting), so that a stored value that is not valid shows its
-    default."""
+    set to the color in use (one set for the glucose value and the graph bands), and a box that restores the default
+    palette; the display card background (the Home Assistant theme or a color) and the wall-panel background; Outline
+    text; Fade the words when there is no current reading; the range set of the weekly pages, only while it can differ
+    (_weekly_pages_offered); the box that creates a new wall-panel address. Every color is shown as the validated
+    setting in use (settings.setting), so that a stored value that is not valid shows its default."""
     fields: dict = {
         vol.Optional(CONF_DISPLAY_CARD, default=setting(current, CONF_DISPLAY_CARD)): (
             selector.SelectSelector(
@@ -471,13 +466,6 @@ def _displays_schema(current: dict[str, Any]) -> vol.Schema:
         default, picker = _picker(in_use[zone])
         fields[vol.Optional(key, default=default)] = picker
     fields[vol.Optional(CONF_COLORS_RESET, default=False)] = bool
-    # the graph range colors, collapsed: by default the CGM Report's colors, which most users keep
-    graph: dict = {}
-    for key in CONF_BAND_COLORS.values():
-        default, picker = _picker(setting(current, key))
-        graph[vol.Optional(key, default=default)] = picker
-    graph[vol.Optional(CONF_BAND_COLORS_RESET, default=False)] = bool
-    fields[vol.Required(SECTION_GRAPH_COLORS)] = _section(graph)
     # the backgrounds: the display card's (the theme, or the color below) and the LCD wall panels'
     card = setting(current, CONF_CARD_BACKGROUND)
     theme = card == CARD_BACKGROUND_THEME

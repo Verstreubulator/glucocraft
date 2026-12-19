@@ -54,7 +54,6 @@ from typing import NamedTuple
 
 from .const import (
     AGP_RANGES,
-    BAND_COLORS,
     CONSENSUS_TARGET_VALUES,
     COPYRIGHT,
     DISCLAIMER_LEAD,
@@ -64,6 +63,7 @@ from .const import (
     GOAL_OPS,
     LICENSE_NAME,
     LICENSE_URL,
+    ZONE_COLORS,
     sensor_active_label,
     sensor_active_note,
 )
@@ -92,16 +92,16 @@ from .units import (
     round_half_up,
 )
 
-# The time-in-ranges colors of the published report examples. They are the defaults of the graph range colors
-# (const.BAND_COLORS, one table for both); the CGM Report always uses these defaults, whatever the settings choose for
+# The time-in-ranges colors of the published report examples. They are the defaults of the display colors
+# (const.ZONE_COLORS, one table for both); the CGM Report always uses these defaults, whatever the settings choose for
 # the displays' graphs.
 AGP = {
-    "vhigh": BAND_COLORS["very_high"],
-    "high": BAND_COLORS["high"],
-    "target": BAND_COLORS["near_low"],  # in range, outside the tight range
-    "tight": BAND_COLORS["tight_range"],
-    "low": BAND_COLORS["low"],
-    "vlow": BAND_COLORS["very_low"],
+    "vhigh": ZONE_COLORS["very_high"],
+    "high": ZONE_COLORS["high"],
+    "target": ZONE_COLORS["near_low"],  # in range, outside the tight range
+    "tight": ZONE_COLORS["tight_range"],
+    "low": ZONE_COLORS["low"],
+    "vlow": ZONE_COLORS["very_low"],
 }
 GRAY = {"vhigh": 0.30, "high": 0.58, "target": 0.70, "tight": 0.84, "low": 0.42, "vlow": 0.12}
 HATCHED = ("high", "vhigh")

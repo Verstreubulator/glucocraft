@@ -335,7 +335,7 @@ def _small(make_coordinator) -> dict[str, str]:
         ("theme", "#000000"),
         ("#FFFF00", "#FFFF00"),
     ):
-        out[f"contrast|{card}|{panel}"] = CT.contrast_note(colors, C.BAND_COLORS, card, panel)
+        out[f"contrast|{card}|{panel}"] = CT.contrast_note(colors, card, panel)
     # the panel feed's page texts (consensus and custom; both units)
     for unit in ("mg/dL", "mmol/L"):
         c = make_coordinator(display_unit=unit)

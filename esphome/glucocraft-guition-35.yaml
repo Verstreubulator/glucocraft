@@ -22,7 +22,7 @@
 # ============================================================================
 
 substitutions:
-  panel_version: "0.0.1"   # GlucoCraft panel firmware (shown on the start-up screen, the About page and in Home Assistant's device info)
+  panel_version: "0.0.2"   # GlucoCraft panel firmware (shown on the start-up screen, the About page and in Home Assistant's device info)
   # the panel's language: the text catalogue i18n/<language>.yaml (en, or any language with a catalogue there)
   language: en
   # Optional: a local NTP time server (for example a router that serves NTP), the panel's second clock, as an IP
@@ -105,10 +105,10 @@ esp32:
   board: esp32-s3-devkitc-1
   variant: esp32s3
   flash_size: 16MB
+  cpu_frequency: 240MHz
   framework:
     type: esp-idf
     sdkconfig_options:
-      CONFIG_ESP32S3_DEFAULT_CPU_FREQ_240: "y"
       CONFIG_ESP32S3_DATA_CACHE_64KB: "y"
       CONFIG_ESP32S3_DATA_CACHE_LINE_64B: "y"
       CONFIG_SPIRAM_FETCH_INSTRUCTIONS: y
@@ -644,36 +644,81 @@ sensor:
               lambda: 'return !id(loading_mode_active);'
             then:
               - script.execute: update_glucose_display
+  # The ranges in use (GlucoCraft's six limits, mg/dL; gc_units.h range_limit): the graph bands. Each value is kept by
+  # gc_units.h set_range_limit (an unavailable limit, while Home Assistant restarts or GlucoCraft reloads, keeps the
+  # last one, never the consensus defaults); a change redraws the bands once the limits have settled (redraw_bands).
   - platform: homeassistant
     id: range_critical_min
     entity_id: binary_sensor.glucocraft_using_custom_ranges
     attribute: range_very_low
     internal: true
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: 'return gcu::set_range_limit(gcu::R_VERY_LOW, x) && id(boot_sequence_complete) && !id(loading_mode_active);'
+            then:
+              - script.execute: redraw_bands
   - platform: homeassistant
     id: range_critical_max
     entity_id: binary_sensor.glucocraft_using_custom_ranges
     attribute: range_very_high
     internal: true
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: 'return gcu::set_range_limit(gcu::R_VERY_HIGH, x) && id(boot_sequence_complete) && !id(loading_mode_active);'
+            then:
+              - script.execute: redraw_bands
   - platform: homeassistant
     id: range_ideal_min
     entity_id: binary_sensor.glucocraft_using_custom_ranges
     attribute: range_tight_low
     internal: true
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: 'return gcu::set_range_limit(gcu::R_TIGHT_LOW, x) && id(boot_sequence_complete) && !id(loading_mode_active);'
+            then:
+              - script.execute: redraw_bands
   - platform: homeassistant
     id: range_ideal_max
     entity_id: binary_sensor.glucocraft_using_custom_ranges
     attribute: range_tight_high
     internal: true
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: 'return gcu::set_range_limit(gcu::R_TIGHT_HIGH, x) && id(boot_sequence_complete) && !id(loading_mode_active);'
+            then:
+              - script.execute: redraw_bands
   - platform: homeassistant
     id: range_normal_min
     entity_id: binary_sensor.glucocraft_using_custom_ranges
     attribute: range_low
     internal: true
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: 'return gcu::set_range_limit(gcu::R_LOW, x) && id(boot_sequence_complete) && !id(loading_mode_active);'
+            then:
+              - script.execute: redraw_bands
   - platform: homeassistant
     id: range_normal_max
     entity_id: binary_sensor.glucocraft_using_custom_ranges
     attribute: range_high
     internal: true
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: 'return gcu::set_range_limit(gcu::R_HIGH, x) && id(boot_sequence_complete) && !id(loading_mode_active);'
+            then:
+              - script.execute: redraw_bands
 
 text_sensor:
   # 5 MIN DELTA = GlucoCraft's change of the smoothed glucose over 5 minutes (one system), unrounded: as text, so that
@@ -1307,23 +1352,11 @@ text_sensor:
               lambda: 'return !id(loading_mode_active);'
             then:
               - script.execute: update_glucose_display
-  # GlucoCraft's graph range colors (the configuration sensor's band_colors attribute; gc_units.h set_band_colors):
-  # the bands behind the graphs. A change redraws everything.
-  - platform: homeassistant
-    id: ha_band_colors
-    entity_id: sensor.glucocraft_configuration
-    attribute: band_colors
-    internal: true
-    on_value:
-      then:
-        - if:
-            condition:
-              # set_band_colors() runs first on every value; the redraw only after a change and once the screen is up
-              lambda: 'return gcu::set_band_colors(x.c_str()) && id(boot_sequence_complete) && !id(loading_mode_active);'
-            then:
-              - script.execute: redraw_all
-  # GlucoCraft's range colors (the configuration sensor's zone_colors attribute; gc_units.h set_zone_colors): the
-  # graphs' marks of the stretches at the sensor's limit, in the very-low / very-high color. A change redraws everything.
+  # GlucoCraft's range colors (the configuration sensor's zone_colors attribute; gc_units.h set_zone_colors), the one
+  # set of seven colors whose zone_color the value takes (above): the bands behind the graphs and the graphs' marks of
+  # the stretches at the sensor's limit, in the very-low / very-high color. (GlucoCraft's band_colors attribute, an
+  # identical copy for older panel firmware, is not read.) A change redraws the graphs (redraw_bands); the value
+  # follows its own zone_color.
   - platform: homeassistant
     id: ha_zone_colors
     entity_id: sensor.glucocraft_configuration
@@ -1336,7 +1369,7 @@ text_sensor:
               # set_zone_colors() runs first on every value; the redraw only after a change and once the screen is up
               lambda: 'return gcu::set_zone_colors(x.c_str()) && id(boot_sequence_complete) && !id(loading_mode_active);'
             then:
-              - script.execute: redraw_all
+              - script.execute: redraw_bands
   # GlucoCraft's panel background and the text color for it (the configuration sensor's panel_background and
   # panel_foreground attributes; gc_units.h "Panel colors"). A change restyles the screen at once (apply_panel_theme);
   # the graphs keep their own colors and are not redrawn.
@@ -2609,6 +2642,19 @@ script:
           then:
             - script.execute: draw_trend_page
 
+  # The ranges in use or the range colors changed (gc_units.h range_limit, zone_colors): the graphs' bands are redrawn,
+  # one graph per loop pass. A change of the ranges sends up to six limits together (and a reconnect sends every
+  # limit and the colors again), so every new value starts the wait again (mode: restart) and the graphs are drawn
+  # once, after the last. The statistics and the period files follow by themselves (GlucoCraft's files are downloaded
+  # again after a change of the ranges, backfill_settings_changed); the value follows its own zone_color.
+  - id: redraw_bands
+    mode: restart
+    then:
+      - delay: 1s
+      - script.execute: draw_glucose_graph
+      - delay: 300ms
+      - script.execute: draw_period_graphs
+
   # Home Assistant's time zone arrived or changed (the 1-second interval watches it): the
   # time axes, hour and date labels are redrawn in the new zone, one graph per loop pass
   - id: redraw_time_zone
@@ -2903,48 +2949,22 @@ script:
           float glucose_min = lo_v - margin;
           float glucose_max = hi_v + margin;
 
-          float glucose_range = glucose_max - glucose_min;
-
-          // --- glucose_to_y lambda ---
+          // --- glucose_to_y lambda: the graphs' one mapping (gc_units.h graph_row), shared with the bands ---
           auto glucose_to_y = [&](float glucose_val) -> int {
-            float clamped = glucose_val;
-            if (clamped < glucose_min) clamped = glucose_min;
-            if (clamped > glucose_max) clamped = glucose_max;
-            float y_ratio = (clamped - glucose_min) / glucose_range;
-            int y = canvas_height - (int)(y_ratio * canvas_height);
-            if (y < 0) y = 0;
-            if (y >= canvas_height) y = canvas_height - 1;
-            return y;
+            return gcu::graph_row(glucose_val, glucose_min, glucose_max, canvas_height);
           };
 
-          // --- Draw color zones (clamped to visible range) ---
-          float crit_min = !isnan(id(range_critical_min).state) ? id(range_critical_min).state : 54.0f;
-          float crit_max = !isnan(id(range_critical_max).state) ? id(range_critical_max).state : 250.0f;
-          float ideal_min = !isnan(id(range_ideal_min).state) ? id(range_ideal_min).state : 70.0f;
-          float ideal_max = !isnan(id(range_ideal_max).state) ? id(range_ideal_max).state : 140.0f;
-          float normal_min = !isnan(id(range_normal_min).state) ? id(range_normal_min).state : 70.0f;
-          float normal_max = !isnan(id(range_normal_max).state) ? id(range_normal_max).state : 180.0f;
+          // --- the range bands: the ranges in use (kept while Home Assistant restarts), their edges by GlucoCraft's
+          // zone rule, in GlucoCraft's range colors, the value's colors (gc_units.h band_rows, zone_color) ---
+          int band_top[gcu::Z_COUNT], band_bottom[gcu::Z_COUNT];
+          gcu::band_rows(glucose_min, glucose_max, canvas_height, band_top, band_bottom);
 
-          // Zone boundaries sorted high to low: crit_max, normal_max, ideal_max, ideal_min, normal_min, crit_min
-          struct Zone { int y_start; int y_end; uint32_t color; };
-          // the graph range colors in use (GlucoCraft's band_colors; gc_units.h)
-          Zone zones[] = {
-            {0,                        glucose_to_y(crit_max),   (uint32_t) gcu::band_color(gcu::Z_VERY_HIGH)},
-            {glucose_to_y(crit_max),   glucose_to_y(normal_max), (uint32_t) gcu::band_color(gcu::Z_HIGH)},
-            {glucose_to_y(normal_max), glucose_to_y(ideal_max),  (uint32_t) gcu::band_color(gcu::Z_NEAR_HIGH)},
-            {glucose_to_y(ideal_max),  glucose_to_y(ideal_min),  (uint32_t) gcu::band_color(gcu::Z_TIGHT)},
-            {glucose_to_y(ideal_min),  glucose_to_y(normal_min), (uint32_t) gcu::band_color(gcu::Z_NEAR_LOW)},
-            {glucose_to_y(normal_min), glucose_to_y(crit_min),   (uint32_t) gcu::band_color(gcu::Z_LOW)},
-            {glucose_to_y(crit_min),   canvas_height,            (uint32_t) gcu::band_color(gcu::Z_VERY_LOW)},
-          };
-
-          // zones, grid, labels and title on one draw layer (lvgl_compat.h); the data line after it
+          // bands, grid, labels and title on one draw layer (lvgl_compat.h); the data line after it
           lvc_begin(canvas_obj);
-          for (auto &z : zones) {
-            int ys = z.y_start < 0 ? 0 : z.y_start;
-            int ye = z.y_end > canvas_height ? canvas_height : z.y_end;
-            if (ys >= ye) continue;  // Zone not visible in auto-scaled range
-            lvc_fill_rect(canvas_obj, 0, ys, canvas_width, ye - ys, lv_color_hex(z.color), 153);  // 60 % over black, = the display card
+          for (int z = 0; z < gcu::Z_COUNT; z++) {
+            if (band_top[z] >= band_bottom[z]) continue;  // the band is outside the auto-scaled range
+            lvc_fill_rect(canvas_obj, 0, band_top[z], canvas_width, band_bottom[z] - band_top[z],
+                          lv_color_hex(gcu::zone_color(z)), 153);  // 60 % over black, = the display card
           }
 
           // --- Dynamic horizontal grid lines and y-axis labels ---
@@ -3156,13 +3176,6 @@ script:
                 int n_runs = 0;
                 uint32_t win_start = 0, win_s = 1;
 
-                float crit_min = !isnan(id(range_critical_min).state) ? id(range_critical_min).state : 54.0f;
-                float crit_max = !isnan(id(range_critical_max).state) ? id(range_critical_max).state : 250.0f;
-                float ideal_min = !isnan(id(range_ideal_min).state) ? id(range_ideal_min).state : 70.0f;
-                float ideal_max = !isnan(id(range_ideal_max).state) ? id(range_ideal_max).state : 140.0f;
-                float normal_min = !isnan(id(range_normal_min).state) ? id(range_normal_min).state : 70.0f;
-                float normal_max = !isnan(id(range_normal_max).state) ? id(range_normal_max).state : 180.0f;
-
                 // Helper: scan data arrays for min/max, return the auto-scaled range (15 % margins, centered)
                 // Uses slot_min/slot_max if available (captures full range including spikes)
                 auto calc_range = [](int* data, int width, float* out_min, float* out_max,
@@ -3184,32 +3197,21 @@ script:
                   *out_max = hi + m;
                 };
 
-                // Helper: glucose value to y pixel (auto-scaled)
+                // Helper: glucose value to y pixel (auto-scaled): the graphs' one mapping (gc_units.h graph_row),
+                // shared with the bands
                 auto g2y = [](float v, float gmin, float gmax) -> int {
-                  if (v < gmin) v = gmin;
-                  if (v > gmax) v = gmax;
-                  int y = 126 - (int)(((v - gmin) / (gmax - gmin)) * 126.0f);
-                  return (y < 0) ? 0 : (y >= 126 ? 125 : y);
+                  return gcu::graph_row(v, gmin, gmax, CH);
                 };
 
-                // Helper: draw background zones on a canvas (auto-scaled)
+                // Helper: draw the range bands on a canvas (auto-scaled): the ranges in use (kept while Home Assistant
+                // restarts), their edges by GlucoCraft's zone rule, in GlucoCraft's range colors, the value's colors
+                // (gc_units.h band_rows, zone_color)
                 auto draw_bg = [&](lv_obj_t* cv, float gmin, float gmax) {
-                  struct Zone { int ys; int ye; uint32_t color; };
-                  // the graph range colors in use (GlucoCraft's band_colors; gc_units.h)
-                  Zone zones[] = {
-                    {0,                             g2y(crit_max, gmin, gmax),   (uint32_t) gcu::band_color(gcu::Z_VERY_HIGH)},
-                    {g2y(crit_max, gmin, gmax),     g2y(normal_max, gmin, gmax), (uint32_t) gcu::band_color(gcu::Z_HIGH)},
-                    {g2y(normal_max, gmin, gmax),   g2y(ideal_max, gmin, gmax),  (uint32_t) gcu::band_color(gcu::Z_NEAR_HIGH)},
-                    {g2y(ideal_max, gmin, gmax),    g2y(ideal_min, gmin, gmax),  (uint32_t) gcu::band_color(gcu::Z_TIGHT)},
-                    {g2y(ideal_min, gmin, gmax),    g2y(normal_min, gmin, gmax), (uint32_t) gcu::band_color(gcu::Z_NEAR_LOW)},
-                    {g2y(normal_min, gmin, gmax),   g2y(crit_min, gmin, gmax),   (uint32_t) gcu::band_color(gcu::Z_LOW)},
-                    {g2y(crit_min, gmin, gmax),     CH,                          (uint32_t) gcu::band_color(gcu::Z_VERY_LOW)},
-                  };
-                  for (auto &z : zones) {
-                    int ys = z.ys < 0 ? 0 : z.ys;
-                    int ye = z.ye > CH ? CH : z.ye;
-                    if (ys >= ye) continue;
-                    lvc_fill_rect(cv, 0, ys, CW, ye - ys, lv_color_hex(z.color), 153);  // 60 % over black, = the display card
+                  int top[gcu::Z_COUNT], bottom[gcu::Z_COUNT];
+                  gcu::band_rows(gmin, gmax, CH, top, bottom);
+                  for (int z = 0; z < gcu::Z_COUNT; z++) {
+                    if (top[z] >= bottom[z]) continue;  // the band is outside the auto-scaled range
+                    lvc_fill_rect(cv, 0, top[z], CW, bottom[z] - top[z], lv_color_hex(gcu::zone_color(z)), 153);  // 60 % over black, = the display card
                   }
                 };
 

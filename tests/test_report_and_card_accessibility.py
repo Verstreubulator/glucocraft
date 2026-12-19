@@ -8,8 +8,8 @@ Rules under test:
   * the Report page draws its charts at the width of its content box, one unit per pixel, so that their 14 px labels
     stay 14 px at a 320 px wide screen; the display card's compact layout is as wide as the drawing's own box;
   * the published light-theme contrast figures are those of Home Assistant's current theme colors;
-  * the graph range colors as drawn (60% over the graphs' black area) come close under color vision simulations,
-    neighboring bands included, and the Documentation says so;
+  * the display colors as drawn in the graph bands (60% over the graphs' black area) come close under color vision
+    simulations, neighboring bands included, and the Documentation says so;
   * the Maintenance button's status icon and edge reach 3:1 on the button;
   * a "---" (no value) is read as "not available", and every check and cross mark carries its spoken word;
   * the zone word is in the text color, also after the stated sensor expiry: never gray;
@@ -253,10 +253,10 @@ def test_the_documentation_describes_the_bands_as_drawn():
     closest = min((v, k) for kind in MACHADO for k, v in DRAWN_PAIRS[kind].items())
     assert closest == (4.5, ("tight_range", "very_high"))
     assert (
-        "In the graph range colors as drawn (at 60% over the graph's black area), several pairs come close under each "
-        "simulation, among them bands that lie next to each other (the closest: the tight-range and the very-high band "
-        "with protanopia, difference 4.5); a graph is therefore not read by its colors alone: its number scale gives the "
-        "glucose value of each band, and the white glucose line is read against that scale." in docs
+        "In the colors as drawn in the graph bands (at 60% over the graph's black area), several pairs come close "
+        "under each simulation, among them bands that lie next to each other (the closest: the tight-range and the "
+        "very-high band with protanopia, difference 4.5); a graph is therefore not read by its colors alone: its number "
+        "scale gives the glucose value of each band, and the white glucose line is read against that scale." in docs
     )
     assert "never lie next to each other" not in docs
 

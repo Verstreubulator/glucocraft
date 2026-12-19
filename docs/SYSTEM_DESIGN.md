@@ -454,10 +454,12 @@ From the international consensus (Battelino et al., 2019; tight range: Battelino
 | Time above range | >180 | >10.0 | <25% |
 | Time very high (level 2) | >250 | >13.9 | <5% |
 
-**Consensus and custom values.** Users can set custom ranges and custom goals (section 13). The Today, Consensus
-Ranges and CGM Report pages, the GRI and the per-period `…_consensus_ranges` sensors always use the consensus ranges
+**Consensus and custom values.** Users can set custom ranges and custom goals (section 13). The Today page's
+statistics table, the Consensus Ranges and CGM Report pages, the GRI and the per-period `…_consensus_ranges` sensors always use the consensus ranges
 above; the ranges in use (the custom ranges while *Custom ranges and goals* is on) are used on the Custom Ranges page,
-by the period sensors whose time-in-band names begin "<period> custom time …", by the display card and by the wall panels. The
+by the period sensors whose time-in-band names begin "<period> custom time …", for the range bands of the Today page's
+graphs (so that a value has the color of the band it lies in; their numbers stay those of the consensus summary), by the
+display card and by the wall panels. The
 two are never swapped or mixed. Default custom goals: time in range >70%, time below range <4%, time very low <1%,
 time above range <25%, time very high <5% (Battelino et al., 2019) and CV ≤36% (Battelino et al., 2019; Monnier et al.,
 2017); no default goal for the time in tight range and the GMI, because no consensus target exists for them.
@@ -1250,8 +1252,8 @@ a section stores None as at the top level.
 - **Optional Features** (`features`): Custom ranges and goals, Separate statistics entities (see above).
 - **Glucose Ranges**, **Custom Goals** (only while *Custom ranges and goals* is on).
 - **Display Card and Wall Panels** (`displays`): display card (square / rectangular), *Trend shown as* (arrow or
-  word), the seven zone colors and *Restore the default palette*, the collapsed section of the seven graph
-  band colors, the card background and the panel background, *Outline text*, *Fade the words when there is no
+  word), the seven range colors (one set for the glucose value and the graph bands, by default the CGM Report's
+  time-in-ranges colors) and *Restore the default palette*, the card background and the panel background, *Outline text*, *Fade the words when there is no
   current reading* (on by default), the range set of the weekly pages (only
   while *Custom ranges and goals* is on and custom ranges or goals are set: consensus or custom), the wall-panel
   address in the screen's description and *Create a new wall-panel address*.

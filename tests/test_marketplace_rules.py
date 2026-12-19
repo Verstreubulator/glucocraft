@@ -4,7 +4,8 @@
 Rules under test (https://contributors.home-assistant.io/marketplace/reference/validation/, repository-structure/
 and hacs-json/):
 - hacs.json is in the root, holds only the keys of the HACS schema, each of its type, with a name, and the minimum
-  Home Assistant version as YYYY.M.P.
+  Home Assistant version as YYYY.M.P. The integration is installed from the release ZIP: zip_release with filename
+  naming the ZIP attached to each release (glucocraft.zip); never content_in_root.
 - README.md is in the root (the information file).
 - custom_components/ holds exactly one integration folder (the Marketplace installs the first), named as the domain
   of its manifest.json.
@@ -61,7 +62,10 @@ def test_hacs_json_holds_only_schema_keys_of_their_types():
         assert isinstance(value, HACS_KEYS[key]), key
     assert hacs["name"] == _manifest()["name"]
     assert re.fullmatch(r"\d{4}\.\d{1,2}\.\d+", hacs["homeassistant"])
-    assert not hacs.get("zip_release") and not hacs.get("content_in_root")
+    assert not hacs.get("content_in_root")
+    # the release ZIP (hacs-json/: "Install from a ZIP file attached to each release, named by filename")
+    assert hacs.get("zip_release") is True
+    assert hacs.get("filename") == "glucocraft.zip"
 
 
 def test_the_information_file_is_in_the_root():

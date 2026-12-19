@@ -14,7 +14,6 @@ allow. Every consumer therefore reads a setting through this module, never from 
   most its upper limit; only that threshold changes, never the other five and never to the defaults, and it can leave
   the low (or the high) band empty (ranges()). sensor_limit_conflicts(data, span) names every value in use that
   differs from the stored one.
-- band_colors(data) returns the seven graph range colors, each validated like any other setting.
 - The optional feature Custom ranges and goals (CONF_CUSTOM_RANGES_AND_GOALS, off in a new installation): while it is
   off, ranges() returns the default ranges and setting() the default of each goal and of the weekly pages' range set,
   so that every output uses the consensus ranges and targets; the stored values are kept and are in use again when it
@@ -39,10 +38,8 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from .const import (
-    BAND_COLORS,
     CARD_BACKGROUND_THEME,
     CONF_A1C_UNIT,
-    CONF_BAND_COLORS,
     CONF_CARD_BACKGROUND,
     CONF_CUSTOM_RANGES_AND_GOALS,
     CONF_DATE_FORMAT,
@@ -119,6 +116,7 @@ from .const import (
     DEFAULT_STALE_THRESHOLD,
     DISPLAY_CARD_RECTANGULAR,
     DISPLAY_CARD_SQUARE,
+    LEGACY_BAND_COLOR_KEYS,
     NO_DATA_NOTICE_DELAYS,
     ON_REMOVAL_KEEP,
     ON_REMOVAL_OPTIONS,
@@ -363,7 +361,6 @@ _SETTINGS: dict[str, tuple[Any, Callable[[Any], Any]]] = {
     CONF_DISPLAY_CARD: (DISPLAY_CARD_SQUARE, _one_of(DISPLAY_CARD_OPTIONS)),
     CONF_TREND_DISPLAY: (TREND_DISPLAY_ARROW, _one_of(TREND_DISPLAY_OPTIONS)),
     CONF_WEEKLY_PAGES: (WEEKLY_PAGES_CONSENSUS, _one_of(WEEKLY_PAGES_OPTIONS)),
-    **{key: (BAND_COLORS[zone], _color) for zone, key in CONF_BAND_COLORS.items()},
     CONF_CARD_BACKGROUND: (DEFAULT_CARD_BACKGROUND, _card_background),
     CONF_PANEL_BACKGROUND: (DEFAULT_PANEL_BACKGROUND, _color),
     CONF_TEXT_OUTLINE: (False, _switch),
@@ -405,8 +402,15 @@ def known_entry_data(data: Mapping[str, Any]) -> dict[str, Any]:
 
     Every writer of the entry's data (the Configure screens, the display unit taken from the entity settings, the
     wall-panel address) saves through this, so that a key no current code reads is not written back with every save.
+    A graph band color stored by an earlier version (const.LEGACY_BAND_COLOR_KEYS) is first carried over as the
+    zone's color, as const.zone_colors reads it, so that whichever writer saves first, the user's own graph color is
+    kept in the one set of range colors and not lost with its old key.
     """
-    return {key: value for key, value in data.items() if key in ENTRY_KEYS}
+    out = {key: value for key, value in data.items() if key in ENTRY_KEYS}
+    for zone, legacy in LEGACY_BAND_COLOR_KEYS.items():
+        if valid_hex_color(data.get(legacy)):
+            out[CONF_ZONE_COLORS[zone]] = data[legacy].upper()
+    return out
 
 
 # The settings in effect only while Custom ranges and goals is on: the eight goals and the weekly pages' range set (the
@@ -503,12 +507,6 @@ def sensor_limit_conflicts(data: Mapping[str, Any] | None, span: tuple[float, fl
     wider span or a lower upper limit that the current spans never reach."""
     stored, used = ranges(data), ranges(data, span)
     return {key: (stored[key], used[key]) for key in RANGE_ORDER if stored[key] != used[key]}
-
-
-def band_colors(data: Mapping[str, Any] | None) -> dict[str, str]:
-    """Return the graph range color of each of the seven zones ("#RRGGBB", upper case): the stored color when it is
-    valid, otherwise the zone's default (const.BAND_COLORS)."""
-    return {zone: setting(data, key) for zone, key in CONF_BAND_COLORS.items()}
 
 
 def notify_hour_minute(notify_time: str) -> tuple[int, int]:

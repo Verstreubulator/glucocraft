@@ -10,7 +10,7 @@ background. The graphs keep their own black area and are not affected.
 The settings screen Display card and wall panels shows the measured contrast of the saved colors in one sentence
 (contrast_note): the glucose value in each zone color against the card's and the panels' background (large text, at
 least 3:1), the text color against each background (text, at least 4.5:1), and the graphs' white labels against each
-graph range color as the displays draw it, at 60 % over the graph's black area, whatever the background (text, at
+range color as the graphs draw it, at 60 % over the graph's black area, whatever the background (text, at
 least 4.5:1). The note changes no color; the chosen colors are always used.
 
 Relative luminance and contrast ratio are the definitions of WCAG 2.2 (World Wide Web Consortium, 2024), the same as in
@@ -72,7 +72,7 @@ def contrast_ratio(a: str, b: str) -> float:
 
 
 def band_label_contrast(band_color: str) -> float:
-    """The contrast ratio of the white graph labels on a graph range color as the displays draw it: at 60 % over the
+    """The contrast ratio of the white graph labels on a range color as the graph bands draw it: at 60 % over the
     graph's black area, channel by channel (the measure of tests/test_accessibility_checks.py, 4.11:1 for the default
     high band)."""
     drawn = [
@@ -107,7 +107,7 @@ def _minimum_text(minimum: float) -> str:
 
 
 def _sharing(colors: dict[str, str], name: str) -> list[str]:
-    """The sentences for the zones of one palette (`name`: "zone" or "band") that share a color, in the palette's order.
+    """The sentences for the zones of the palette (`name`: "zone") that share a color, in the palette's order.
     Near low and near high alone are no finding: they are the same range on either side of the target, and share a
     color in the default palettes."""
     groups: dict[str, list[str]] = {}
@@ -120,22 +120,20 @@ def _sharing(colors: dict[str, str], name: str) -> list[str]:
     ]
 
 
-def shared_colors_note(zone_colors: dict[str, str], band_colors: dict[str, str]) -> str:
+def shared_colors_note(zone_colors: dict[str, str]) -> str:
     """The sentences that follow the contrast note when zones share a color, each with a space before it ("" when none
     do). A note only: the chosen colors are always used, and the zone word names the zone in every setting."""
-    return "".join(f" {text}" for text in _sharing(zone_colors, "zone") + _sharing(band_colors, "band"))
+    return "".join(f" {text}" for text in _sharing(zone_colors, "zone"))
 
 
-def contrast_note(
-    zone_colors: dict[str, str], band_colors: dict[str, str], card_background: str, panel_background: str
-) -> str:
+def contrast_note(zone_colors: dict[str, str], card_background: str, panel_background: str) -> str:
     """The contrast note of the settings screen, one plain sentence.
 
     "All colors meet the minimum contrast on this background." or the list of the pairs below their minimum, for
-    example "Very low on black: 2.6:1, below the 3:1 minimum for large text" or "White graph text on the high band:
+    example "Very low on black: 2.5:1, below the 3:1 minimum for large text" or "White graph text on the high band:
     4.1:1, below the 4.5:1 minimum for text". A display card that follows the Home Assistant theme cannot be measured;
-    the note then says that its contrast depends on the theme. zone_colors and band_colors: the colors in use
-    (const.zone_colors, settings.band_colors); the backgrounds as settings.setting returns them.
+    the note then says that its contrast depends on the theme. zone_colors: the range colors in use (const.zone_colors),
+    which color both the glucose value and the graph bands; the backgrounds as settings.setting returns them.
     """
     theme = card_background == CARD_BACKGROUND_THEME
     # the backgrounds to measure, each with the displays it belongs to
@@ -179,7 +177,7 @@ def contrast_note(
             )
     # the graph labels: the graph area is the same on every background, so each band is measured once
     for zone in ZONES:
-        ratio = band_label_contrast(band_colors[zone])
+        ratio = band_label_contrast(zone_colors[zone])
         if ratio < TEXT_MINIMUM:
             below.append(
                 t(

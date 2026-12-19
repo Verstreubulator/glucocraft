@@ -216,4 +216,6 @@ def test_a_stored_key_glucocraft_does_not_know_is_redacted(monkeypatch):
 
     assert {C.CONF_FLASH_NO_CURRENT_DATA, C.CONF_NO_DATA_NOTICE_DELAY} <= ENTRY_KEYS
     assert not {"terms_version", "terms_accepted_at", "disclaimer_accepted"} & ENTRY_KEYS  # no acceptance record
-    assert {*C.CONF_ZONE_COLORS.values(), *C.CONF_BAND_COLORS.values(), C.CONF_RANGE_LOW} <= ENTRY_KEYS
+    assert {*C.CONF_ZONE_COLORS.values(), C.CONF_RANGE_LOW} <= ENTRY_KEYS
+    # the graph range colors of earlier versions are carried over into the display colors on the next save, never kept
+    assert not set(C.LEGACY_BAND_COLOR_KEYS.values()) & ENTRY_KEYS

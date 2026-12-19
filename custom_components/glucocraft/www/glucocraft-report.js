@@ -15,7 +15,7 @@
  * include_research_appendix; off by default), the same as the PDF (report_pdf.py). Every section has the PDF's layout:
  * a caption line with the rule and its source, the data, and Notes with the cited context that explains it.
  */
-const GCREPORT_VERSION = "0.0.2";
+const GCREPORT_VERSION = "0.0.3";
 // The language catalogues (glucocraft-i18n.js, served next to this file): every text comes from them, in Home
 // Assistant's language with English as the fallback. The card waits for gcI18nLoad before its first render.
 const GC_I18N_AREAS = ["frontend", "report"];
@@ -29,7 +29,7 @@ const gcT = (key, params) => globalThis.glucocraftI18n.t(key, params);
 const GC_SHARED = globalThis.glucocraftShared ? Promise.resolve() : import(new URL("./glucocraft-shared.js", import.meta.url).href);
 await GC_SHARED;
 const { settings: GC, round, nf, dtx, gU, gD, gF, p2, clock, hour, esc, unesc, gcSpeakNumber, gcSpeak, gcSpeakLimit,
-  gcSpeakText, gcRender, css: GC_CSS, MGDL_PER_MMOLL, BAND_DEFAULT, GC_CONS_GOAL, gcFit, gcNavigate,
+  gcSpeakText, gcRender, css: GC_CSS, MGDL_PER_MMOLL, ZONE_DEFAULT, GC_CONS_GOAL, gcFit, gcNavigate,
   gcPlainClick, gcAxisText } = globalThis.glucocraftShared;
 // The disclaimer (the catalogue's disclaimer.text, its first sentence in bold) stands once, in About This Report, as in
 // the PDF; the last section, License, has the license notice.
@@ -102,10 +102,10 @@ const rEnoughShort = (active, days) => gcT("report.enough.short", { active: rf(a
 // a table's name for screen readers (ACCESSIBILITY.md rule 4): its section or chart title, as the PDF's /T
 const rCaption = (text) => `<caption class="sr">${esc(text)}</caption>`;
 
-// the time-in-ranges colors of the published report examples: the graph range colors (glucocraft-shared.js), in range
-// as its two near bands
-const RC = { vhigh: BAND_DEFAULT.very_high, high: BAND_DEFAULT.high, target: BAND_DEFAULT.near_low,
-  tight: BAND_DEFAULT.tight_range, low: BAND_DEFAULT.low, vlow: BAND_DEFAULT.very_low };
+// the time-in-ranges colors of the published report examples: the default range colors (glucocraft-shared.js
+// ZONE_DEFAULT; the report keeps them whatever colors the settings choose), in range as its two near bands
+const RC = { vhigh: ZONE_DEFAULT.very_high, high: ZONE_DEFAULT.high, target: ZONE_DEFAULT.near_low,
+  tight: ZONE_DEFAULT.tight_range, low: ZONE_DEFAULT.low, vlow: ZONE_DEFAULT.very_low };
 // the color key: one small line at the bottom of the page, as on the other pages, with only the
 // colors this page uses (the time-in-ranges colors, the gray in-range band and the amber edge of a data note) and a link to
 // Documentation > Colors

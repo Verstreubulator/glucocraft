@@ -63,7 +63,7 @@ SHARED_DEFINITIONS = (
     "const esc = ", "const rh1 = ", "const nf = ", "const dtx = ", "const CONS_MMOLL = ", "const MGDL_PER_MMOLL = ",
     "const gcRender = ", "const GC_FOCUSABLE = ", "const gcGaps = ", "const gcGapThrAt = ", "const gcGapIn = ",
     "const gcRangeAreas = ", "const gcSpeakText = ", "const parseGlu2 = ", "const shownAgainst = ",
-    "const gmiMmolFromMean = ", "const gmiPctToMmol = ", "const ZONE_DEFAULT = ", "const BAND_DEFAULT = ",
+    "const gmiMmolFromMean = ", "const gmiPctToMmol = ", "const ZONE_DEFAULT = ", "const gcRangeBands = ",
     "const gcFile = ", "const gcLum = ", "const gcContrast = ", "const gcOnColor = ",
     "const unesc = ", "const gcFit = ", "const gcGridStep = ", "const gcGapThreshold = ", "const GMI = ",
     "const gmiMmolToPct = ", "const GC_CONS_GOAL = ", "const gcMeets = ", "const gcNavigate = ", "const gcPlainClick = ",
@@ -81,7 +81,8 @@ def test_each_shared_rule_is_written_once():
     for name, retired in (("docs", "const escD = "), ("docs", "const dtxD = "),("report", "const rEsc = "), ("report", "const RCONS = "),
                           ("report", "const rN = "), ("ui", "const GLU2 = "), ("ui", "const gcSpeakUi = "),
                           ("display-card", "const lum = "), ("display-card", "const onColor = "),
-                          ("report", "const rUnesc = "), ("report", "const rFit = "), ("ui", "const meets = ")):  # fmt: skip
+                          ("report", "const rUnesc = "), ("report", "const rFit = "), ("ui", "const meets = "),
+                          ("shared", "const BAND_DEFAULT = ")):  # fmt: skip
         assert retired not in FILES[name], (name, retired)
 
 

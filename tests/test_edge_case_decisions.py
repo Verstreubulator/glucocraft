@@ -543,32 +543,39 @@ class TestSharedColors:
         "very_high": "#777777",
     }
 
-    def test_the_default_palettes_give_no_note(self):
-        assert K.shared_colors_note(C.ZONE_COLORS, C.BAND_COLORS) == ""
+    def test_the_default_palette_gives_no_note(self):
+        """The default display colors (one set for the value and the graph bands) share a color only in near low and
+        near high, on purpose."""
+        assert K.shared_colors_note(C.ZONE_COLORS) == ""
 
     def test_near_low_and_near_high_alone_are_no_finding(self):
         zones = {**self.ZONES, "near_high": self.ZONES["near_low"]}
-        assert K.shared_colors_note(zones, self.ZONES) == ""
+        assert K.shared_colors_note(zones) == ""
 
     def test_a_zone_sharing_a_color_is_named(self):
         zones = {**self.ZONES, "low": self.ZONES["tight_range"].lower()}  # the case makes no difference
-        note = K.shared_colors_note(zones, self.ZONES)
+        note = K.shared_colors_note(zones)
         assert note == " " + t(
             "contrast.shared_zone", zones=f"{t('contrast.zone.low')}, {t('contrast.zone.tight_range')}"
         )
 
     def test_a_third_zone_with_near_low_and_near_high_is_a_finding(self):
         zones = {**self.ZONES, "near_high": "#333333", "tight_range": "#333333"}
-        assert t("contrast.zone.tight_range") in K.shared_colors_note(zones, self.ZONES)
+        assert t("contrast.zone.tight_range") in K.shared_colors_note(zones)
 
-    def test_a_band_is_named_as_a_band(self):
-        bands = {**self.ZONES, "high": self.ZONES["very_high"]}
-        note = K.shared_colors_note(self.ZONES, bands)
-        assert t("contrast.band.high") in note and t("contrast.band.very_high") in note
+    def test_one_note_for_the_value_and_the_bands(self):
+        """The bands have the zones' colors, so zones that share a color are named once, as zones, never a second
+        time as graph bands."""
+        zones = {**self.ZONES, "high": self.ZONES["very_high"]}
+        note = K.shared_colors_note(zones)
+        assert note == " " + t(
+            "contrast.shared_zone", zones=f"{t('contrast.zone.high')}, {t('contrast.zone.very_high')}"
+        )
+        assert t("contrast.band.high") not in note
 
     def test_two_groups_give_two_sentences(self):
         zones = {**self.ZONES, "low": "#AAAAAA", "tight_range": "#AAAAAA", "high": "#BBBBBB", "very_high": "#BBBBBB"}
-        assert K.shared_colors_note(zones, self.ZONES).count("same color") == 2
+        assert K.shared_colors_note(zones).count("same color") == 2
 
 
 # ------------------------------------------------------------------------------------------------ the printer address

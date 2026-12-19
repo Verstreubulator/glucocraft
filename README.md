@@ -16,7 +16,7 @@ GlucoCraft is a Home Assistant custom integration designed to calculate and disp
 data provided by other integrations (statistics as defined in the published international consensus, a dashboard, a CGM
 Report with PDF (Portable Document Format) and printing, summary notifications, and data files for ESP32 wall panels).
 
-**Status:** pre-release (integration version 0.0.5). In the default catalog of Home Assistant's Marketplace and
+**Status:** pre-release (integration version 0.0.6). In the default catalog of Home Assistant's Marketplace and
 of HACS: search for GlucoCraft ([Installation](#installation)).
 
 ## Sources not supported for live display
@@ -192,15 +192,15 @@ entities and folders of the installation; read it and remove names before sharin
 
 | Part | Version | Where it is set |
 |---|---|---|
-| Integration | 0.0.5 | `custom_components/glucocraft/manifest.json` (also the device version) |
-| Dashboard strategy | 0.0.1 | `www/glucocraft-strategy.js` |
-| Dashboard cards | 0.0.1 | `www/glucocraft-ui.js` |
-| Display card | 0.0.1 | `www/glucocraft-display-card.js` |
-| Documentation page | 0.0.1 | `www/glucocraft-docs.js` |
-| Report page | 0.0.2 | `www/glucocraft-report.js` |
+| Integration | 0.0.6 | `custom_components/glucocraft/manifest.json` (also the device version) |
+| Dashboard strategy | 0.0.2 | `www/glucocraft-strategy.js` |
+| Dashboard cards | 0.0.2 | `www/glucocraft-ui.js` |
+| Display card | 0.0.2 | `www/glucocraft-display-card.js` |
+| Documentation page | 0.0.2 | `www/glucocraft-docs.js` |
+| Report page | 0.0.3 | `www/glucocraft-report.js` |
 | Language module | 0.0.1 | `www/glucocraft-i18n.js` |
-| Shared module | 0.0.1 | `www/glucocraft-shared.js` |
-| Wall panel configurations | 0.0.1 | `panel_version` in each example panel configuration |
+| Shared module | 0.0.2 | `www/glucocraft-shared.js` |
+| Wall panel configurations | 0.0.2 | `panel_version` in each example panel configuration |
 
 Each frontend file reports its version in the browser console; each panel shows its version on its About page and in
 Home Assistant's device information. Versions stay below 0.1.0 during the pre-release. The versions of the file
