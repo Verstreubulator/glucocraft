@@ -399,7 +399,7 @@
         },
         "import_csv": {
             "name": "Import readings from CSV",
-            "description": "Reads one of GlucoCraft's own CSV exports back in: its readings (in either display unit, also when a spreadsheet program saved it again with the decimal comma) and the laboratory A1C results of the export with the same time stamp. Readings already stored win: a reading within 30 seconds of a stored reading is not imported, and a stored reading is never changed or doubled; a laboratory result of a date already stored is kept as it is. Only readings within the 200 days that GlucoCraft keeps are imported. A notification states how many readings were imported; the action also returns the counts as its response. For administrators only; automations and scripts can also call it.",
+            "description": "Reads one of GlucoCraft's own CSV exports back in: its readings (also an export of an earlier version, and also when a spreadsheet program saved it again with the decimal comma) and the laboratory A1C results of the export with the same time stamp. Readings already stored win: a reading within 30 seconds of a stored reading is not imported, and a stored reading is never changed or doubled; a laboratory result of a date already stored is kept as it is. Only readings within the 200 days that GlucoCraft keeps are imported. A notification states how many readings were imported; the action also returns the counts as its response. For administrators only; automations and scripts can also call it.",
             "fields": {
                 "file": {
                     "name": "File",

@@ -83,8 +83,8 @@ def test_the_display_unit_on_every_output(tmp_path, unit):
     # the report and the CSV
     assert run.report(14)["unit"] == unit
     last = run.csv().strip().splitlines()[-1].split(",")
-    assert last[4] == unit and last[2] == f"{c.current_glucose:.1f}"
-    assert last[3] == (f"{from_mgdl(c.current_glucose, unit):.1f}" if mm else f"{round(c.current_glucose):.0f}")
+    # both units side by side, whatever unit is displayed
+    assert last[2] == f"{c.current_glucose:.1f}" and last[3] == f"{from_mgdl(c.current_glucose, 'mmol/L'):.1f}"
 
 
 def test_the_api_has_no_smoothed_value_and_no_slope(tmp_path):
@@ -108,7 +108,7 @@ def test_changing_the_unit_with_history_changes_only_what_is_shown(tmp_path):
     assert mg.c.period_stats == mm.c.period_stats and mg.c.trend_weeks == mm.c.trend_weeks
     fa, fb = mg.feed(), mm.feed()
     assert fa["readings"] == fb["readings"] and fa["stats"] == fb["stats"] and fa["trends"] == fb["trends"]
-    assert [r.split(",")[:3] for r in mg.csv().splitlines()] == [r.split(",")[:3] for r in mm.csv().splitlines()]
+    assert mg.csv() == mm.csv()  # the CSV is the same in either unit (both columns)
     assert fingerprint(back) == fingerprint(mg)
 
 

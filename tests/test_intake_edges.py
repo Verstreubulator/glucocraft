@@ -467,7 +467,7 @@ class TestReadingLock:
             with lock:
                 return fn()
 
-        def write_export(folder, readings, unit, tz, lab):
+        def write_export(folder, readings, tz, lab):
             seen.append((lock.locked(), len(readings)))
             return {"files": ["x.csv"], "readings": len(readings)}
 

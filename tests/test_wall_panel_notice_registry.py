@@ -47,3 +47,43 @@ def test_the_panels_are_the_esphome_entries_devices(monkeypatch):
 def test_the_square_panel_model_is_square():
     assert pn.panel_shape("guition4848s040-480x480") == (DISPLAY_CARD_SQUARE, "480 × 480")
     assert pn.panel_shape("waveshare-p4-7b-1024x600") == (DISPLAY_CARD_RECTANGULAR, "1024 × 600")
+
+
+def test_a_panel_is_older_when_its_firmware_is_older_than_this_versions_configurations(monkeypatch):
+    assert pn.firmware_version("0.0.62 (ESPHome 2026.12.1)") == (0, 0, 62)
+    assert pn.firmware_version("0.0.100") == (0, 0, 100) and pn.firmware_version(None) is None
+    assert pn.firmware_version("ESPHome 2026.12.1") is None and pn.firmware_version("") is None
+    monkeypatch.setattr(pn, "PANEL_CONFIGURATIONS_VERSION", "0.0.63")
+
+    def dev(device_id, version, name_by_user=None):
+        return types.SimpleNamespace(
+            id=device_id, sw_version=version, name=device_id.title(), name_by_user=name_by_user
+        )
+
+    panels = {
+        "old": dev("old", "0.0.62 (ESPHome 2026.12.1)", "Panel one"),
+        "older": dev("older", "0.0.9 (ESPHome 2026.10.1)"),  # 9 < 63 as numbers, not as text
+        "same": dev("same", "0.0.63 (ESPHome 2026.12.1)"),
+        "newer": dev("newer", "0.0.100 (ESPHome 2026.12.1)"),  # a development build: not older
+        "none": dev("none", None),  # no version: nothing to compare
+    }
+    monkeypatch.setattr(pn, "_panels", lambda hass: panels)
+    assert pn.older_panels(None) == {"old": ("Panel one", "0.0.62"), "older": ("Older", "0.0.9")}
+
+
+def test_the_firmware_check_runs_at_start_and_after_panel_device_updates(monkeypatch):
+    seen, listeners, unloads = [], [], []
+    maintenance = types.SimpleNamespace(set_older_panels=seen.append)
+    hass = types.SimpleNamespace(bus=types.SimpleNamespace(async_listen=lambda ev, cb: listeners.append(cb) or "stop"))
+    entry = types.SimpleNamespace(async_on_unload=unloads.append)
+    result = iter([{"a": ("A", "0.0.1")}, {}])
+    monkeypatch.setattr(pn, "older_panels", lambda h: next(result))
+    concerns = []
+    monkeypatch.setattr(pn, "_concerns_panels", lambda h, ev: concerns.append(ev) or ev == "panel")
+    import asyncio
+
+    asyncio.run(pn.async_setup_panel_firmware(hass, entry, maintenance))
+    assert seen == [{"a": ("A", "0.0.1")}] and unloads == ["stop"]
+    listeners[0]("not a panel")  # another device: not read again
+    listeners[0]("panel")  # the panel reconnected with new firmware
+    assert seen == [{"a": ("A", "0.0.1")}, {}]

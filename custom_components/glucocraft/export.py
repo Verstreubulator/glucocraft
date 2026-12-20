@@ -11,9 +11,7 @@ each kind are kept.
       utc_time         ISO 8601, UTC ("Z")
       glucose_mg_dl    the stored value, mg/dL, one decimal; empty for a LO / HI reading (a reading at the sensor's
                        limit has no measured value)
-      glucose_display  the value in the display unit, as GlucoCraft shows it (mg/dL whole, mmol/L one decimal; a LO / HI
-                       reading as LO / HI, never as the limit's number)
-      display_unit     mg/dL or mmol/L
+      glucose_mmol_l   the same value in mmol/L, one decimal, as GlucoCraft shows mmol/L; empty for a LO / HI reading
       source           primary / secondary ("" for a reading of unknown source)
       limit            low (LO) / high (HI) for a reading at the sensor's limit, else ""
   glucocraft-lab-a1c_<same stamp>.csv           the laboratory A1C results, only when results exist:
@@ -23,15 +21,19 @@ each kind are kept.
                        equation, whole mmol/mol, as the CGM Report shows it)
       entered_unit     percent / mmol_mol: the unit the result was entered in, in which the import reads it
 
+Both glucose columns are always filled, whichever unit GlucoCraft displays, side by side: the file is the same in every
+setup, and a user who does not need one of them deletes or ignores it.
+
 Numbers always use the decimal point (data files), UTF-8, comma-separated, a header row. The column names of the
 header row are the catalogue's export.column.<column> (the names above in English).
 
-Import (read_readings_csv, read_lab_csv): an export of either display unit, also after it was saved again by a
-spreadsheet program with the decimal comma (and then usually semicolons between the columns). The columns are found by
+Import (read_readings_csv, read_lab_csv): an export, also after it was saved again by a spreadsheet program with the decimal comma (and then usually semicolons between the columns). The columns are found by
 their names in the language in use or in English. The readings file is read one row at a time, keeping only the
 readings (an export of 200 days of 1-minute readings has 288,000 rows). A reading's value is glucose_mg_dl, the stored
-value; without it, glucose_display in display_unit, and for a LO / HI reading (the limit column) the lower / upper
-limit of the glucose sources in use (coordinator.sensor_span), as a LO / HI reading is stored at the sensor's limit.
+value; without it (the column deleted), glucose_mmol_l; for a LO / HI reading (the limit column) the lower / upper
+limit of the glucose sources in use (coordinator.sensor_span), as a LO / HI reading is stored at the sensor's limit. An
+export of an earlier version has glucose_display and display_unit instead of glucose_mmol_l (the value in the
+unit GlucoCraft displayed); without glucose_mg_dl, that value is read in that unit.
 The time is utc_time, else local_time (with its UTC offset). A row that is not a plausible reading (a time before 2015,
 a value outside 20-500 mg/dL, an unknown limit flag) is left out and counted.
 """
@@ -54,7 +56,7 @@ from .i18n import t, tp
 from .limits import DEFAULT_LOWER, DEFAULT_UPPER, LIMIT_FLAGS, LIMIT_LOW
 from .regional import a1c_to_mmol_mol
 from .storage import EARLIEST_PLAUSIBLE_TS, GlucoseReading
-from .units import fmt, round_half_up, to_mgdl, unit_from_attribute
+from .units import UNIT_MMOLL, fmt, round_half_up, to_mgdl, unit_from_attribute
 
 READINGS_PREFIX = "glucocraft-readings_"
 LAB_PREFIX = "glucocraft-lab-a1c_"
@@ -65,7 +67,9 @@ EXPORT_FILE_NAME = re.compile(
 )
 _LOGGER = logging.getLogger(__name__)
 # The columns of each file, by their key; the header row names them in the language in use (export.column.<key>)
-READING_COLUMNS = ("local_time", "utc_time", "glucose_mg_dl", "glucose_display", "display_unit", "source", "limit")
+READING_COLUMNS = ("local_time", "utc_time", "glucose_mg_dl", "glucose_mmol_l", "source", "limit")
+# The columns the import also reads: those of an export of an earlier version (the value in the display unit)
+OLD_READING_COLUMNS = ("glucose_display", "display_unit")
 LAB_COLUMNS = ("date", "a1c_percent", "a1c_mmol_mol", "entered_unit")
 # The units a laboratory result is entered in (the action add_lab_a1c; the column entered_unit)
 LAB_PERCENT, LAB_MMOL_MOL = "percent", "mmol_mol"
@@ -87,7 +91,7 @@ def export_message(result: ExportResult) -> str:
     )
 
 
-def readings_csv(readings: list, unit: str, tz: tzinfo) -> str:
+def readings_csv(readings: list, tz: tzinfo) -> str:
     """The readings as CSV text (see the module text)."""
     out = io.StringIO()
     w = csv.writer(out, lineterminator="\n")
@@ -99,19 +103,12 @@ def readings_csv(readings: list, unit: str, tz: tzinfo) -> str:
                 utc.astimezone(tz).isoformat(),
                 utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "" if r.limit else f"{r.raw:.1f}",  # a reading at the sensor's limit has no measured value
-                _display(r, unit),
-                unit,
+                "" if r.limit else fmt(r.raw, UNIT_MMOLL),
                 SOURCE_NAMES.get(r.source, ""),
                 r.limit or "",
             )
         )
     return out.getvalue()
-
-
-def _display(reading: GlucoseReading, unit: str) -> str:
-    """Return a reading as every display shows it: "LO" / "HI" for a reading at the sensor's limit (the limit's number
-    is no measured value), otherwise the value in the display unit (units.fmt)."""
-    return t(f"limit.{reading.limit}") if reading.limit in LIMIT_FLAGS else fmt(reading.raw, unit)
 
 
 def lab_csv(rows: list[dict]) -> str:
@@ -168,14 +165,14 @@ class ExportResult(TypedDict):
 
 
 def write_export(
-    folder: str, readings: list, unit: str, tz: tzinfo, lab_rows: list[dict] | None = None, now: datetime | None = None
+    folder: str, readings: list, tz: tzinfo, lab_rows: list[dict] | None = None, now: datetime | None = None
 ) -> ExportResult:
     """Write one export (executor) and return what it wrote."""
     os.makedirs(folder, exist_ok=True)
     stamp = (now or datetime.now(tz)).astimezone(tz).strftime("%Y-%m-%d_%H%M%S")
     files = []
     name = f"{READINGS_PREFIX}{stamp}.csv"
-    _write(os.path.join(folder, name), readings_csv(readings, unit, tz))
+    _write(os.path.join(folder, name), readings_csv(readings, tz))
     files.append(name)
     if lab_rows:
         lab_name = f"{LAB_PREFIX}{stamp}.csv"
@@ -241,9 +238,11 @@ def _reading(row: list[str], col: dict[str, int], span: tuple[float, float]) -> 
     limit = _cell(row, col, "limit") or None
     if stored:
         mg = round_half_up(_number(stored), 1)
-    elif limit in LIMIT_FLAGS:  # glucose_display holds LO / HI: the reading is stored at the sensor's limit
+    elif limit in LIMIT_FLAGS:  # a LO / HI reading has no measured value: it is stored at the sensor's limit
         mg = float(span[0] if limit == LIMIT_LOW else span[1])
-    else:
+    elif "glucose_mmol_l" in col:
+        mg = to_mgdl(_number(_cell(row, col, "glucose_mmol_l")), UNIT_MMOLL)
+    else:  # an export of an earlier version: the value in the unit it was displayed in
         unit = unit_from_attribute(_cell(row, col, "display_unit"))
         if unit is None:
             raise ValueError("unit")
@@ -265,12 +264,12 @@ def read_readings_csv(
     row without glucose_mg_dl; without a source, the widest limits.
 
     Raise NotAnExport when the header row lacks a time column (utc_time or local_time) or a value (glucose_mg_dl,
-    or glucose_display with display_unit).
+    glucose_mmol_l, or an older export's glucose_display with display_unit).
     """
     rows = _rows(source)
-    col = _columns(next(rows, []), READING_COLUMNS)
+    col = _columns(next(rows, []), READING_COLUMNS + OLD_READING_COLUMNS)
     timed = "utc_time" in col or "local_time" in col
-    valued = "glucose_mg_dl" in col or {"glucose_display", "display_unit"} <= set(col)
+    valued = "glucose_mg_dl" in col or "glucose_mmol_l" in col or {"glucose_display", "display_unit"} <= set(col)
     if not (timed and valued):
         raise NotAnExport
     out: list[GlucoseReading] = []

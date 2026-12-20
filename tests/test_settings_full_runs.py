@@ -248,7 +248,7 @@ def test_every_setting_at_a_non_default_value(tmp_path, monkeypatch, unit):
     assert re.fullmatch(r"\w{3} \d{4}-\d\d-\d\d \d\d:\d\d", rep["created"])
     # ---- the CSV: data, never the regional formats
     last = run.csv().strip().splitlines()[-1].split(",")
-    assert last[4] == unit and "," not in last[2]
+    assert last[3] and "," not in last[2]
 
 
 @pytest.mark.slow

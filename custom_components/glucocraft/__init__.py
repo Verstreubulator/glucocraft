@@ -77,7 +77,12 @@ from .notification import (
     async_setup_no_data_notice,
 )
 from .panel_feed import async_register_panel_webhook
-from .panel_notice import async_setup_panel_notice, async_setup_panel_offline, panel_device_ids
+from .panel_notice import (
+    async_setup_panel_firmware,
+    async_setup_panel_notice,
+    async_setup_panel_offline,
+    panel_device_ids,
+)
 from .renamed_entities import async_setup_entity_id_watch
 from .report_service import (
     LAB_STORE_KEY,
@@ -301,7 +306,6 @@ async def _handle_export(hass: HomeAssistant, call: ServiceCall) -> ServiceRespo
     coordinator = _coordinator_for(hass)
     tz = dt_util.get_time_zone(hass.config.time_zone) or dt_util.DEFAULT_TIME_ZONE
     lab = coordinator.reports.lab_results
-    unit = coordinator.display_unit
     folder = hass.config.path(EXPORT_DIR)
 
     def copy() -> list:
@@ -311,7 +315,7 @@ async def _handle_export(hass: HomeAssistant, call: ServiceCall) -> ServiceRespo
     try:
         # the export is built and written from the copy, without the lock, so that readings are stored meanwhile
         readings = await hass.async_add_executor_job(coordinator.locked, copy)
-        result = await hass.async_add_executor_job(write_export, folder, readings, unit, tz, lab)
+        result = await hass.async_add_executor_job(write_export, folder, readings, tz, lab)
     except Exception as err:
         # the folder or a file could not be written (no space, no permission), or the export failed otherwise
         _LOGGER.warning("The CSV export failed: %s", _reason(err))
@@ -556,6 +560,8 @@ async def _async_setup_notices(
     # a notice when a panel has been offline for 10 minutes (its screen can show old data); such a panel is an issue
     # of the Maintenance status, as are GlucoCraft's open Repairs issues (read now and after every change)
     await async_setup_panel_offline(hass, entry, coordinator.maintenance)
+    # a panel whose firmware is older than this version's example configurations: an issue of the Maintenance status
+    await async_setup_panel_firmware(hass, entry, coordinator.maintenance)
     # a Repairs notice while an entity's id is not the one it was created with (renamed_entities.py)
     async_setup_entity_id_watch(hass, entry)
     # the sources follow a change of their entity ids (source_rename.py)

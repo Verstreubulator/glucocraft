@@ -774,7 +774,6 @@ class TestExport:
         res = ex.write_export(
             str(tmp_path),
             rd,
-            MMOL,
             LA,
             [{"date": "2026-09-01", "a1c": 7.1, "a1c_mmol_mol": 54}],
             now=datetime(2026, 10, 22, 9, 0, 1, tzinfo=LA),
@@ -782,18 +781,18 @@ class TestExport:
         assert res["files"] == ["glucocraft-readings_2026-10-22_090001.csv", "glucocraft-lab-a1c_2026-10-22_090001.csv"]
         rows = list(csv.reader((tmp_path / res["files"][0]).read_text(encoding="utf-8").splitlines()))
         assert tuple(rows[0]) == ex.READING_COLUMNS
-        assert rows[1] == ["2025-10-22T09:00:00-07:00", "2025-10-22T16:00:00Z", "120.4", "6.7", "mmol/L", "primary", ""]
-        assert rows[2][5:] == ["secondary", "low"] and rows[3][5:] == ["", "high"] and rows[3][2] == ""
+        assert rows[1] == ["2025-10-22T09:00:00-07:00", "2025-10-22T16:00:00Z", "120.4", "6.7", "primary", ""]
+        assert rows[2][4:] == ["secondary", "low"] and rows[3][4:] == ["", "high"] and rows[3][2:4] == ["", ""]
         lab = list(csv.reader((tmp_path / res["files"][1]).read_text(encoding="utf-8").splitlines()))
         assert lab == [["date", "a1c_percent", "a1c_mmol_mol", "entered_unit"], ["2026-09-01", "7.1", "54", "mmol_mol"]]
         for k in range(14):
-            ex.write_export(str(tmp_path), rd, "mg/dL", LA, None, now=datetime(2026, 10, 23, 9, 0, k, tzinfo=LA))
+            ex.write_export(str(tmp_path), rd, LA, None, now=datetime(2026, 10, 23, 9, 0, k, tzinfo=LA))
         names = os.listdir(tmp_path)
         assert sum(n.startswith(ex.READINGS_PREFIX) for n in names) == C.EXPORT_KEEP
         assert sum(n.startswith(ex.LAB_PREFIX) for n in names) == 1
         newest = max(n for n in names if n.startswith(ex.READINGS_PREFIX))
-        mg = list(csv.reader((tmp_path / newest).read_text(encoding="utf-8").splitlines()))
-        assert mg[1][3] == "120" and mg[1][4] == "mg/dL"
+        again = list(csv.reader((tmp_path / newest).read_text(encoding="utf-8").splitlines()))
+        assert again[1][2:4] == ["120.4", "6.7"]  # both units, whatever unit GlucoCraft displays
 
     def test_an_old_export_that_cannot_be_removed_is_logged(self, tmp_path, monkeypatch, caplog):
         """The export succeeds, the file stays, and the failed removal is logged (not swallowed)."""

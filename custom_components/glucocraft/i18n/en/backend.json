@@ -94,6 +94,7 @@
   "export.column.entered_unit": "entered_unit",
   "export.column.glucose_display": "glucose_display",
   "export.column.glucose_mg_dl": "glucose_mg_dl",
+  "export.column.glucose_mmol_l": "glucose_mmol_l",
   "export.column.limit": "limit",
   "export.column.local_time": "local_time",
   "export.column.source": "source",

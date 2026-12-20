@@ -297,8 +297,7 @@ class _Rd:
 def _small(make_coordinator) -> dict[str, str]:
     out = {}
     rows = [_Rd(NOW - 600, 112.0, 1), _Rd(NOW - 300, 40.0, 2, "low")]
-    for unit in ("mg/dL", "mmol/L"):
-        out[f"csv|{unit}"] = EX.readings_csv(rows, unit, LA)
+    out["csv|readings"] = EX.readings_csv(rows, LA)
     out["csv|lab"] = EX.lab_csv(
         [{"date": "2026-09-01", "a1c": 7.1}, {"date": "2026-06-10", "a1c": 6.53, "a1c_mmol_mol": 48}]
     )

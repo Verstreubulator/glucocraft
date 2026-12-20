@@ -456,7 +456,9 @@ Creating a new wall-panel address stops the earlier one (see
 
 **Updating a panel.** Updating GlucoCraft does not change a panel's firmware. The panel shows its version on the
 start-up screen, on the About page and in Home Assistant's device information; building the updated example configuration
-again and installing it brings the panel to that version.
+again and installing it brings the panel to that version. Until then, the dashboard's *Maintenance* page lists the panel
+as an issue, with its firmware version and the version of the example configurations, and the Start page's *Maintenance*
+button counts it (the panels themselves show nothing about it).
 
 ## Removing a panel
 
@@ -513,7 +515,8 @@ until each panel has been built and installed again with the new id.
   address and the port directly, open `http://<ha_host>:<ha_port>/` in a browser on a computer in the same network as
   the panel: Home Assistant's sign-in page (or its dashboard) means that the address and the port are right.
 - **A panel shows an old version.** *Cause:* updating GlucoCraft does not change a panel's firmware. *Check:* the
-  version on the About page; build and install the updated example configuration.
+  version on the About page, or the *Maintenance* page, which lists such a panel; build and install the updated example
+  configuration.
 - **A board connects and disconnects over and over before its first flash.** *Symptom:* connected to the computer by
   USB, the board appears and disappears every few seconds (on Windows, the device sound repeats). *Cause:* its flash
   memory is empty (for example after `esptool erase-flash`), so its chip restarts every few seconds; on the boards
