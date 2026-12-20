@@ -32,6 +32,7 @@ from .const import (
     DISPLAY_CARD_RECTANGULAR,
     DISPLAY_CARD_SQUARE,
     DOMAIN,
+    PANEL_CONFIGURATIONS_VERSION,
 )
 from .i18n import t
 from .maintenance import MaintenanceIssues
@@ -311,3 +312,45 @@ async def async_setup_panel_offline(
     # a new panel's Status entity is registered after its device, so entity registry updates also trigger a rescan
     entry.async_on_unload(hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, _entity_changed))
     entry.async_on_unload(_cleanup)
+
+
+# ---------------------------------------------------------------------------------------------- older firmware
+# A wall panel keeps its firmware when GlucoCraft is updated: the user builds the updated example configuration with
+# ESPHome (GlucoCraft never installs firmware). A panel whose firmware is older than the example configurations of this
+# GlucoCraft version is an issue of the Maintenance status (maintenance.py), with its name and both versions; it is
+# shown on the dashboard only (the Maintenance page and the Start page's Maintenance button), not on the panels.
+_LEADING_VERSION = re.compile(r"\s*(\d+(?:\.\d+)*)")
+
+
+def firmware_version(sw_version: str | None) -> tuple[int, ...] | None:
+    """Return the version at the start of a panel's firmware version as Home Assistant shows it (the panel's
+    panel_version, then ESPHome's in brackets: "1.2.3 (ESPHome ...)" -> (1, 2, 3)); None when it has none."""
+    m = _LEADING_VERSION.match(sw_version or "")
+    return tuple(int(p) for p in m.group(1).split(".")) if m else None
+
+
+def older_panels(hass: HomeAssistant) -> dict[str, tuple[str, str]]:
+    """Return the wall panels whose firmware is older than PANEL_CONFIGURATIONS_VERSION, by device id: (the panel's
+    name as Home Assistant shows it, its firmware version). A panel without a version is left out (nothing to
+    compare), as is a panel with a newer one (a development build)."""
+    expected = firmware_version(PANEL_CONFIGURATIONS_VERSION)
+    out = {}
+    for dev_id, dev in _panels(hass).items():
+        have = firmware_version(dev.sw_version)
+        if have is not None and expected is not None and have < expected:
+            out[dev_id] = (dev.name_by_user or dev.name or dev_id, ".".join(str(p) for p in have))
+    return out
+
+
+async def async_setup_panel_firmware(hass: HomeAssistant, entry: ConfigEntry, maintenance: MaintenanceIssues) -> None:
+    """Count the wall panels with older firmware in the Maintenance status, now and after every device registry update
+    that can concern a panel (a panel reports its new firmware version when it connects after an update)."""
+
+    @callback
+    def _check(event: Event | None = None) -> None:
+        """Read the panels' firmware versions again."""
+        if event is None or _concerns_panels(hass, event):
+            maintenance.set_older_panels(older_panels(hass))
+
+    _check()
+    entry.async_on_unload(hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, _check))

@@ -207,7 +207,7 @@ def test_second_source_on_and_off(tmp_path, secondary):
     assert run.sensor("active_source")["attributes"]["second_source_active"] is True
     assert cfg["secondary_source"]["entity"] == SECONDARY and cfg["secondary_source"]["in_use"] is True
     assert cfg["primary_source"]["in_use"] is False
-    assert run.csv().strip().splitlines()[-1].split(",")[5] == "secondary"
+    assert run.csv().strip().splitlines()[-1].split(",")[4] == "secondary"
     # the primary's next reading takes over again
     run.push(PRIMARY, 150, at=now - 10)
     assert run.c.current_glucose == 150.0 and run.c.second_source_active is False
@@ -336,7 +336,7 @@ def test_a_limit_reading_on_every_output(tmp_path, unit, kind):
     assert s6.limit_seconds[kind] > 0
     trailer = run.feed()["gcl2"]
     assert trailer["lo" if kind == "low" else "hi"][0] == s6.limit_seconds[kind]  # the 6 h period's time
-    assert run.csv().strip().splitlines()[-1].split(",")[6] == kind
+    assert run.csv().strip().splitlines()[-1].split(",")[5] == kind
     # a notification body writes LO / HI in words, for a phone's screen reader
     words = "below the sensor's lower limit" if kind == "low" else "above the sensor's upper limit"
     assert f"Last reading: {words}" in run.daily() and f"Last reading: {text}" not in run.daily()

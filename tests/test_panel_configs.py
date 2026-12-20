@@ -136,6 +136,10 @@ def test_panel_versions_are_well_formed_and_consistent():
     assert all(re.fullmatch(r"\d+\.\d+\.\d+", v) for v in lcd.values()), lcd
     assert len(set(lcd.values())) == 1, lcd
     assert listed["Wall panel configurations"] == lcd[SQUARE.name]
+    # the integration's own copy, against which a panel's firmware counts as older (a Maintenance issue)
+    from glucocraft.const import PANEL_CONFIGURATIONS_VERSION
+
+    assert PANEL_CONFIGURATIONS_VERSION == lcd[SQUARE.name]
 
 
 def read(path: Path) -> str:

@@ -299,8 +299,8 @@ def test_pairwise_unit_decimal_a1c_date_time_weekday(tmp_path, row):
     leads = [regional.lead_days(m["first_weekday"]) for m in rep["monthly"]]
     assert leads == [(m["first_weekday"] - exp["first_weekday"]) % 7 for m in rep["monthly"]]
     # data stay data
-    assert run.csv().splitlines()[0] == "local_time,utc_time,glucose_mg_dl,glucose_display,display_unit,source,limit"
-    assert run.csv().splitlines()[-1].split(",")[4] == row["unit"]
+    assert run.csv().splitlines()[0] == "local_time,utc_time,glucose_mg_dl,glucose_mmol_l,source,limit"
+    assert run.csv().splitlines()[-1].split(",")[3]  # mmol/L in every setup
 
 
 @pytest.mark.slow

@@ -261,22 +261,20 @@ def test_the_export_writes_lo_and_hi_and_the_import_reads_them_back():
         GlucoseReading(1_790_000_300, 101.4, None, C.SOURCE_PRIMARY),
         GlucoseReading(1_790_000_600, 400.0, "high", C.SOURCE_PRIMARY),
     ]
-    for unit in ("mg/dL", "mmol/L"):
-        text = export.readings_csv(readings, unit, LA)
-        rows = [ln.split(",") for ln in text.strip().split("\n")]
-        assert [r[3] for r in rows[1:]] == ["LO", "101" if unit == "mg/dL" else "5.6", "HI"]
-        assert [r[2] for r in rows[1:]] == ["", "101.4", ""]  # no number for a limit reading
-        back, left_out = export.read_readings_csv(text, (40, 400))  # stored again at the sources' limits, by the flag
-        assert left_out == 0 and back == readings
-        # without the stored value: the display value, and a LO / HI row at the sources' limits
-        reduced = "\n".join(",".join(r[:2] + r[3:]) for r in rows)
-        back, left_out = export.read_readings_csv(reduced, (50, 400))
-        assert left_out == 0
-        assert [(r.raw, r.limit) for r in back] == [
-            (50.0, "low"),
-            (101.0 if unit == "mg/dL" else 100.9, None),
-            (400.0, "high"),
-        ]
+    text = export.readings_csv(readings, LA)
+    rows = [ln.split(",") for ln in text.strip().split("\n")]
+    assert [r[2:4] for r in rows[1:]] == [["", ""], ["101.4", "5.6"], ["", ""]]  # no number for a limit reading
+    assert [r[-1] for r in rows[1:]] == ["low", "", "high"]
+    back, left_out = export.read_readings_csv(text, (40, 400))  # stored again at the sources' limits, by the flag
+    assert left_out == 0 and back == readings
+    # the mg/dL column deleted (a user who keeps only mmol/L): the mmol/L value, and LO / HI at the sources' limits
+    reduced = "\n".join(",".join(r[:2] + r[3:]) for r in rows)
+    back, left_out = export.read_readings_csv(reduced, (50, 400))
+    assert left_out == 0
+    assert [(r.raw, r.limit) for r in back] == [(50.0, "low"), (100.9, None), (400.0, "high")]
+    # the mmol/L column deleted: the stored mg/dL value
+    back, left_out = export.read_readings_csv("\n".join(",".join(r[:3] + r[4:]) for r in rows), (40, 400))
+    assert left_out == 0 and back == readings
 
 
 # ------------------------------------------------------------------------------------------------ one rule each

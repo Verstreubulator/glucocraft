@@ -50,13 +50,12 @@ def _key(readings):
 
 
 # ------------------------------------------------------------------------------------------------ the round trip
-@pytest.mark.parametrize("unit", ["mg/dL", "mmol/L"])
-def test_round_trip_export_delete_import(tmp_path, unit):
+def test_round_trip_export_delete_import(tmp_path):
     c = real_coordinator(tmp_path / "a")
     _stored(c)
     before = _key(c.storage.readings)
     lab = [{"date": "2026-01-10", "a1c": 7.1}, {"date": "2026-04-02", "a1c": 6.68, "a1c_mmol_mol": 49}]
-    result = EX.write_export(str(tmp_path / "x"), list(c.storage.readings), unit, LA, lab)
+    result = EX.write_export(str(tmp_path / "x"), list(c.storage.readings), LA, lab)
     readings_file, lab_file = result["files"]
     assert EX.lab_file_of(readings_file) == lab_file and EX.newest_export(str(tmp_path / "x")) == readings_file
     fresh = real_coordinator(tmp_path / "b")  # a new installation: no readings
@@ -77,6 +76,24 @@ def test_round_trip_export_delete_import(tmp_path, unit):
 
 def test_a_spreadsheet_copy_with_the_decimal_comma_and_semicolons():
     text = (
+        "local_time;utc_time;glucose_mg_dl;glucose_mmol_l;source;limit\n"
+        "2026-10-22T09:00:00-07:00;2026-10-22T16:00:00Z;112,4;6,2;primary;\n"
+        "2026-10-22T09:05:00-07:00;;;6,9;secondary;\n"  # no stored value, no UTC time: the mmol/L value
+        "2026-10-22T09:10:00-07:00;2026-10-22T16:10:00Z;;;;low\n"
+    )
+    rows, left_out = EX.read_readings_csv(text, (40, 500))
+    t0 = int(datetime(2026, 10, 22, 16, 0, tzinfo=UTC).timestamp())
+    assert left_out == 0
+    assert _key(rows) == [
+        (t0, 112.4, None, C.SOURCE_PRIMARY),
+        (t0 + 300, 124.3, None, C.SOURCE_SECONDARY),  # 6.9 mmol/L x 18.016, one decimal
+        (t0 + 600, 40.0, "low", C.SOURCE_UNKNOWN),
+    ]
+
+
+def test_an_export_of_an_earlier_version_still_imports():
+    """Earlier versions wrote the value in the display unit (glucose_display, display_unit) instead of glucose_mmol_l."""
+    text = (
         "local_time;utc_time;glucose_mg_dl;glucose_display;display_unit;source;limit\n"
         "2026-10-22T09:00:00-07:00;2026-10-22T16:00:00Z;112,4;6,2;mmol/L;primary;\n"
         "2026-10-22T09:05:00-07:00;;;6,9;mmol/L;secondary;\n"  # no stored value, no UTC time: the display unit
@@ -96,12 +113,12 @@ def test_rows_that_are_no_reading_are_left_out_and_other_files_refused():
     head = ",".join(EX.READING_COLUMNS) + "\n"
     rows, left_out = EX.read_readings_csv(
         head
-        + "2026-10-22T09:00:00-07:00,2026-10-22T16:00:00Z,120.0,120,mg/dL,primary,\n"
-        + "x,not a time,120.0,120,mg/dL,primary,\n"  # no time
-        + "2026-10-22T09:05:00-07:00,2026-10-22T16:05:00Z,900.0,900,mg/dL,primary,\n"  # beyond 500 mg/dL
-        + "2026-10-22T09:10:00-07:00,2026-10-22T16:10:00Z,120.0,120,mg/dL,primary,maybe\n"  # unknown flag
-        + "2014-10-22T09:10:00-07:00,2014-10-22T16:10:00Z,120.0,120,mg/dL,primary,\n"  # before 2015
-        + ",,,,,,\n"  # an empty row: not counted
+        + "2026-10-22T09:00:00-07:00,2026-10-22T16:00:00Z,120.0,6.7,primary,\n"
+        + "x,not a time,120.0,6.7,primary,\n"  # no time
+        + "2026-10-22T09:05:00-07:00,2026-10-22T16:05:00Z,900.0,50.0,primary,\n"  # beyond 500 mg/dL
+        + "2026-10-22T09:10:00-07:00,2026-10-22T16:10:00Z,120.0,6.7,primary,maybe\n"  # unknown flag
+        + "2014-10-22T09:10:00-07:00,2014-10-22T16:10:00Z,120.0,6.7,primary,\n"  # before 2015
+        + ",,,,,\n"  # an empty row: not counted
     )
     assert len(rows) == 1 and left_out == 4
     with pytest.raises(EX.NotAnExport):
@@ -206,7 +223,7 @@ def test_the_readings_file_is_read_one_row_at_a_time(tmp_path):
     no list of the file's rows or of its text."""
     c = real_coordinator(tmp_path / "a")
     _stored(c)
-    result = EX.write_export(str(tmp_path / "x"), list(c.storage.readings), "mg/dL", LA)
+    result = EX.write_export(str(tmp_path / "x"), list(c.storage.readings), LA)
     path = str(tmp_path / "x" / result["files"][0])
     from_text = EX.read_readings_csv(EX.read_text(path))
     assert EX.read_readings_file(path) == from_text and _key(from_text[0]) == _key(c.storage.readings)
@@ -261,8 +278,8 @@ def test_the_action_reads_the_newest_export_and_states_the_count(tmp_path, monke
     source = real_coordinator(tmp_path / "s")
     _stored(source, 12)
     folder = str(tmp_path / C.EXPORT_DIR)
-    EX.write_export(folder, list(source.storage.readings)[:3], "mg/dL", LA, now=datetime(2026, 1, 1, tzinfo=UTC))
-    newest = EX.write_export(folder, list(source.storage.readings), "mg/dL", LA, [{"date": "2026-01-10", "a1c": 7.1}])
+    EX.write_export(folder, list(source.storage.readings)[:3], LA, now=datetime(2026, 1, 1, tzinfo=UTC))
+    newest = EX.write_export(folder, list(source.storage.readings), LA, [{"date": "2026-01-10", "a1c": 7.1}])
     result, calls, c = _action(init, tmp_path, monkeypatch, {})
     assert result == {
         "file": newest["files"][0],

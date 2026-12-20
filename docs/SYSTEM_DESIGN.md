@@ -952,7 +952,9 @@ issue in Home Assistant's Repairs (active and not ignored; read at the start and
 GlucoCraft's issues), and a failed CSV export (until an export succeeds or GlucoCraft restarts). Not counted: no
 current data and the sensor expiry, which the banners, the status bar and the status headline show. One source: the
 Configuration sensor's attribute `maintenance_issues`, a list with one entry per issue (`{"kind": "panel_offline",
-"name"}`, `{"kind": "repairs", "title"}` with the issue's title in Home Assistant's language, `{"kind": "csv_export",
+"name"}`, `{"kind": "panel_firmware", "name", "version", "expected"}` for a panel whose firmware is older than
+`const.PANEL_CONFIGURATIONS_VERSION`, which the public build sets to the public panel version, `{"kind":
+"repairs", "title"}` with the issue's title in Home Assistant's language, `{"kind": "csv_export",
 "reason"}`); a change writes the states again at once. The Start page's *Maintenance* button counts the entries: green
 with the wrench and *No issues*, or red with an alert icon and *1 issue* / *N issues*, named for screen readers
 "Maintenance: no issues" / "Maintenance: N issues" (never color alone). The Maintenance page opens with the hero card
@@ -1092,14 +1094,15 @@ Fields `days` (14 / 30 / 90 / 180), `report` (summary / full), `color`, `two_sid
 (`custom_appendix_off`) while *Custom ranges and goals* is off.
 
 ### Service glucocraft.export_csv
-Writes `glucocraft-readings_<stamp>.csv` (local time, UTC time, mg/dL, display-unit value, unit, source, limit flag)
+Writes `glucocraft-readings_<stamp>.csv` (local time, UTC time, mg/dL, mmol/L, source, limit flag;
+both glucose columns side by side in every setup, whichever unit is displayed)
 and, with laboratory results, `glucocraft-lab-a1c_<stamp>.csv` to `<config>/glucocraft_exports/` (not reachable from
 the web); the last 12 of each kind are kept; returns `{"folder", "files", "readings"}` (`ENTITIES_AND_API.md`). A failed export is
 an issue of the Maintenance status until an export succeeds or GlucoCraft restarts (section 10).
 
 ### Service glucocraft.import_csv
 Field `file` (a readings export in `<config>/glucocraft_exports/`; empty: the newest). Reads the export back in
-(`export.read_readings_csv`, in either display unit and with either decimal separator) with the laboratory export of
+(`export.read_readings_csv`: mg/dL, else mmol/L, else an older export's display-unit value; either decimal separator) with the laboratory export of
 the same time stamp; stored data win (`storage.add_readings`: a reading within 30 s of a stored one is not taken;
 `report_service.async_import_lab`: a stored date is kept); only readings within the retention are taken
 (`coordinator.import_readings`, which then saves and computes every statistic again). Returns the counts and creates

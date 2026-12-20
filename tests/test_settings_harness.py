@@ -421,7 +421,7 @@ class Run:
     # ---- the CSV export
     def csv(self) -> str:
         """The CSV export of the readings."""
-        return EX.readings_csv(list(self.c.storage.readings), self.c.display_unit, ZoneInfo(self.hass.config.time_zone))
+        return EX.readings_csv(list(self.c.storage.readings), ZoneInfo(self.hass.config.time_zone))
 
     # ---- a reload (every options save ends with one)
     def reload(self, data: dict[str, Any]) -> Run:

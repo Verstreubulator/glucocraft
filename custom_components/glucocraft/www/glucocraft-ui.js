@@ -27,7 +27,7 @@
  * Look (without card_mod): status colors only where they mean something; headlines
  * with a 6-px edge and a gradient in the status color; banners with a 6-px edge and a 10 % tint.
  */
-const GCUI_VERSION = "0.0.2";
+const GCUI_VERSION = "0.0.3";
 // The language catalogues (glucocraft-i18n.js, served next to this file): every text comes from them, in Home
 // Assistant's language with English as the fallback. The card waits for gcI18nLoad before its first render.
 const GC_I18N_AREAS = ["frontend"];
@@ -872,6 +872,10 @@ class GlucoCraftMaintenanceIssues extends GCBase {
     const col = STATUS.alert;
     const item = (i) => {
       if (i.kind === "panel_offline") return gcT("ui.maintenance.item.panel_offline", { name: esc(i.name ?? "") });
+      if (i.kind === "panel_firmware") {
+        return gcT("ui.maintenance.item.panel_firmware",
+          { name: esc(i.name ?? ""), version: esc(i.version ?? ""), expected: esc(i.expected ?? "") });
+      }
       if (i.kind === "repairs") return gcT("ui.maintenance.item.repairs", { title: esc(i.title ?? ""), url: REPAIRS_PATH });
       if (i.kind === "csv_export") return gcT("ui.maintenance.item.csv_export", { reason: esc(i.reason ?? "") });
       return esc(String(i.kind ?? ""));

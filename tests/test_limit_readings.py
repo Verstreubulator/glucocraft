@@ -226,14 +226,14 @@ class TestChartData:
 
 class TestExport:
     def test_the_csv_has_no_number_for_a_limit_reading(self):
-        rows = export.readings_csv(MIXED, "mg/dL", UTC).strip().split("\n")
-        assert rows[1].split(",")[2:4] == ["100.0", "100"]
+        rows = export.readings_csv(MIXED, UTC).strip().split("\n")
+        assert rows[1].split(",")[2:4] == ["100.0", "5.6"]
         lo, hi = rows[3].split(","), rows[4].split(",")
-        assert lo[2:4] == ["", "LO"] and lo[-1] == "low"
-        assert hi[2:4] == ["", "HI"] and hi[-1] == "high"
+        assert lo[2:4] == ["", ""] and lo[-1] == "low"
+        assert hi[2:4] == ["", ""] and hi[-1] == "high"
 
     def test_the_csv_reads_back(self):
-        rows, left_out = export.read_readings_csv(export.readings_csv(MIXED, "mg/dL", UTC), (40, 500))
+        rows, left_out = export.read_readings_csv(export.readings_csv(MIXED, UTC), (40, 500))
         assert left_out == 0
         assert [(r.raw, r.limit) for r in rows] == [(100.0, None), (120.0, None), (40.0, "low"), (500.0, "high")]
 
