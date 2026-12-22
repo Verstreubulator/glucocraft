@@ -129,11 +129,12 @@ def test_a_lost_value_means_no_current_data(path):
 
 
 def test_panel_versions_are_well_formed_and_consistent():
-    """Every panel_version is MAJOR.MINOR.PATCH; the panels share one version; the README lists it."""
+    """Every panel_version is MAJOR.MINOR.PATCH, or MAJOR.MINOR.PATCH-devN for a development build of the next public
+    version (docs/DEVELOPER_GUIDE.md section 11); the panels share one version; the README lists it."""
     readme = (REPO / "README.md").read_text(encoding="utf-8")
-    listed = dict(re.findall(r"^\| ([^|]+?) \| (\d+\.\d+\.\d+) \|", readme, re.MULTILINE))
+    listed = dict(re.findall(r"^\| ([^|]+?) \| (\d+\.\d+\.\d+(?:-dev\d+)?) \|", readme, re.MULTILINE))
     lcd = {path.name: _panel_version(path) for path in LCD}
-    assert all(re.fullmatch(r"\d+\.\d+\.\d+", v) for v in lcd.values()), lcd
+    assert all(re.fullmatch(r"\d+\.\d+\.\d+(-dev\d+)?", v) for v in lcd.values()), lcd
     assert len(set(lcd.values())) == 1, lcd
     assert listed["Wall panel configurations"] == lcd[SQUARE.name]
     # the integration's own copy, against which a panel's firmware counts as older (a Maintenance issue)

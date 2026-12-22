@@ -6,3 +6,5 @@
 pytest-homeassistant-custom-component==0.13.375  # Home Assistant 2026.10.4 and its test harness
 home-assistant-frontend==20260930.5  # the frontend of that release (GlucoCraft depends on the frontend integration)
 reportlab==4.2.5  # GlucoCraft's own requirement (manifest.json)
+habluetooth==7.1.2  # the version Home Assistant 2026.10.4 ships (its package_constraints.txt); the test harness
+                    # patches it, and pip would otherwise install the newest, which the harness may not fit
