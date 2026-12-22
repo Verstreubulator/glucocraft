@@ -3,3 +3,4 @@
 pytest-homeassistant-custom-component==0.13.317  # Home Assistant 2026.3.1 and its test harness
 home-assistant-frontend==20260304.0  # the frontend of that release
 reportlab==4.2.5  # GlucoCraft's own requirement (manifest.json)
+habluetooth==5.8.0  # the version Home Assistant 2026.3.1 ships (see requirements.txt)

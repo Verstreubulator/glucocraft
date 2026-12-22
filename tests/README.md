@@ -236,6 +236,9 @@ python -m pip install -r tests_ha/requirements_minimum.txt   # or the oldest sup
 python -m pytest tests_ha
 ```
 
+Each file also pins `habluetooth` to the version its Home Assistant release ships: the test harness patches it,
+and a newer one can lack what it patches.
+
 `tests_ha/pytest.ini` puts the repository root on the path, so that Home Assistant loads
 `custom_components/glucocraft` from the repository.
 

@@ -52,6 +52,7 @@ def test_the_square_panel_model_is_square():
 def test_a_panel_is_older_when_its_firmware_is_older_than_this_versions_configurations(monkeypatch):
     assert pn.firmware_version("0.0.62 (ESPHome 2026.12.1)") == (0, 0, 62)
     assert pn.firmware_version("0.0.100") == (0, 0, 100) and pn.firmware_version(None) is None
+    assert pn.firmware_version("0.0.3-dev2 (ESPHome 2026.12.1)") == (0, 0, 3)  # a development build of 0.0.3
     assert pn.firmware_version("ESPHome 2026.12.1") is None and pn.firmware_version("") is None
     monkeypatch.setattr(pn, "PANEL_CONFIGURATIONS_VERSION", "0.0.63")
 
