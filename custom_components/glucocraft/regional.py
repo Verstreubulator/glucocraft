@@ -343,6 +343,8 @@ LANGUAGES_DECIMAL_COMMA = frozenset(
         "vi",
     }
 )
+# the countries of COUNTRIES_12H in which CLDR timeData gives one language the 24-hour clock (fr-CA, ku-SY)
+TIME_24H_LANGUAGE = {"CA": "fr", "SY": "ku"}
 # countries whose decimal symbol depends on the language (CLDR en_CA / fr_CA, de_CH / fr_CH ...): the language decides
 COUNTRIES_DECIMAL_BY_LANGUAGE = frozenset({"CA", "CH"})
 # CLDR measurementData paperSize "US-Letter" (A4 elsewhere), plus the US territories
@@ -417,10 +419,14 @@ def _lang(language: str | None) -> str:
     return (language or "").strip().lower().replace("_", "-").split("-")[0]
 
 
-def resolve_time(setting: str | None, country: str | None) -> str:
-    """Return "12" or "24": the choice, or Automatic from the country (CLDR timeData; without a country: 12)."""
+def resolve_time(setting: str | None, country: str | None, language: str | None = None) -> str:
+    """Return "12" or "24": the choice, or Automatic from the country (CLDR timeData; without a country: 12), in the
+    countries of TIME_24H_LANGUAGE with Home Assistant's language too (French in Canada: 24)."""
     if setting in (TIME_12, TIME_24):
         return setting
+    lang = _lang(language)
+    if lang and TIME_24H_LANGUAGE.get(_cc(country) or "") == lang:
+        return TIME_24
     return TIME_12 if (_cc(country) or "US") in COUNTRIES_12H else TIME_24
 
 
@@ -667,7 +673,7 @@ def regional_from_settings(
     """
     s = settings or {}
     return Regional(
-        resolve_time(s.get("time_format"), country),
+        resolve_time(s.get("time_format"), country, language),
         resolve_date(s.get("date_format"), country),
         resolve_first_weekday(s.get("first_weekday"), country),
         resolve_decimal_separator(s.get("decimal_separator"), country, language),

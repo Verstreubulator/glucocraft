@@ -126,6 +126,17 @@ def test_time_format_automatic_by_country(country, expected):
     assert resolve_time("auto", country) == expected
 
 
+@pytest.mark.parametrize(
+    ("country", "language", "expected"),
+    [("CA", "fr", "24"), ("ca", "fr-CA", "24"), ("CA", "en", "12"), ("CA", None, "12"), ("SY", "ku", "24")]
+    + [("SY", "ar", "12"), ("US", "fr", "12"), (None, "fr", "12"), (None, None, "12"), ("FR", "en", "24")],
+)
+def test_time_format_automatic_by_language_where_cldr_has_one(country, language, expected):
+    assert resolve_time("auto", country, language) == expected
+    assert regional_from_settings({}, country, language).time == expected
+    assert resolve_time("12", country, language) == "12"  # a choice wins
+
+
 # ------------------------------------------------------------------------------------------------ decimal separator
 @pytest.mark.parametrize(
     "country",
@@ -383,7 +394,7 @@ def test_as_dict_is_exactly_the_contract():
             "fr",
             "mmol/L",
             {
-                "time_format": "12",
+                "time_format": "24",
                 "date_format": "YMD",
                 "first_weekday": 6,
                 "decimal_separator": ",",

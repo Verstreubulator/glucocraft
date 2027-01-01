@@ -141,7 +141,7 @@
             },
             "units": {
                 "title": "Units and Formats",
-                "description": "How GlucoCraft shows glucose values, glycated hemoglobin (A1C) and the glucose management indicator (GMI), times, dates, weeks and decimals. *Automatic* follows Home Assistant's country; without a country, the conventions of the United States are used (the A1C and GMI unit is described below). The decimal separator follows Home Assistant's language in Canada and Switzerland and when no country is set.",
+                "description": "How GlucoCraft shows glucose values, glycated hemoglobin (A1C) and the glucose management indicator (GMI), times, dates, weeks and decimals. *Automatic* follows Home Assistant's country; without a country, the conventions of the United States are used (the A1C and GMI unit is described below). The decimal separator follows Home Assistant's language in Canada and Switzerland and when no country is set, and the time format does in Canada.",
                 "data": {
                     "unit": "Display unit",
                     "a1c_unit": "A1C and GMI unit",

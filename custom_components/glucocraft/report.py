@@ -633,8 +633,8 @@ def _low_scan(
     International Consensus on Use of Continuous Glucose Monitoring, Section 4: "readings below the threshold for at
     least 15 min is considered an event", and it ends after "readings for 15 min at >=70 mg/dL (3.9 mmol/L)" - one end
     rule for every level (level 1: limit 70; level 2: limit 54). Where sources differ, the results follow the
-    clinical-care standards, and newer research is given only as context (the ADA Standards of Care 2026 and
-    Battelino et al., 2019 define no start / end rule). Context only, not used: Battelino et al., 2023, Table 4
+    clinical-care standards, and newer research is given only as context (Battelino et al., 2019 define
+    no start / end rule). Context only, not used: Battelino et al., 2023, Table 4
     (classification for clinical trials) ends a level 2 event after 15 consecutive minutes at >=54 mg/dL.
     So a level 2 event goes on while glucose is back between 54 and 69 mg/dL, and every level 2 event lies inside a
     level 1 event (level 2 events are also counted as level 1 events; a second call with limit 54). A reading between

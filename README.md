@@ -112,6 +112,7 @@ section named in italics.
 GlucoCraft is in the default catalog of Home Assistant's Marketplace and of HACS. Once GlucoCraft is set up, the
 Documentation page of its dashboard describes each step in full (*Installing, Updating and Removing GlucoCraft*).
 
+<!-- ha-marketplace:exclude-start -->
 1. **Install** it: on Home Assistant 2026.11 and later, search for **GlucoCraft** in **Settings > Marketplace** and
    install it; on 2026.3.1 to 2026.10, search for **GlucoCraft** in HACS and select **Download**. If the search does
    not find it, add `https://github.com/Verstreubulator/glucocraft` as a custom repository with the category **Integration** (in HACS: the
@@ -121,6 +122,7 @@ Documentation page of its dashboard describes each step in full (*Installing, Up
    On Home Assistant 2026.11 and later, this button opens GlucoCraft in the Marketplace of your own Home Assistant:
 
    [![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Verstreubulator&repository=glucocraft&category=integration)
+<!-- ha-marketplace:exclude-end -->
 2. **Set it up:** restart Home Assistant (not needed after an installation through the Marketplace), select
    **Settings > Devices & services > Add integration > GlucoCraft**, read
    the disclaimer on the first screen and follow the setup steps; the Documentation page of the GlucoCraft dashboard

@@ -308,6 +308,18 @@ def test_a_warm_up_recorded_with_a_clock_that_was_ahead_is_kept_once_with_its_co
     assert reports._events == [{"start": now, "end": now + 1800}]
 
 
+def test_an_open_warm_up_stays_recorded_when_another_sensor_is_started():
+    """Only an open record that starts later than the warm-up's start is the same warm-up (a clock that was ahead)."""
+    hass = types.SimpleNamespace(async_create_task=lambda coro: asyncio.run(coro))
+    now = int(NOW)
+    coord = types.SimpleNamespace(warmup_started_at=now - 7200, last_reading_ts=0, async_add_listener=lambda f: None)
+    reports = RS.GlucoCraftReports(hass, coord)
+    reports.track_warmup()
+    coord.warmup_started_at = now
+    reports.track_warmup()
+    assert [e["start"] for e in reports._events] == [now - 7200, now]
+
+
 def test_report_page_offers_the_options_and_mirrors_the_texts():
     # the page's texts: its own (report_page.*) and those it shares with the PDF (report.json)
     page = {**catalogue("frontend"), **catalogue("report")}

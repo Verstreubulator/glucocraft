@@ -79,11 +79,11 @@ def test_the_square_panel_model_is_square():
 
 
 def test_a_panel_is_older_when_its_firmware_is_older_than_this_versions_configurations(monkeypatch):
-    assert pn.firmware_version("0.0.62 (ESPHome 2026.12.1)") == (0, 0, 62)
+    assert pn.firmware_version("0.0.12 (ESPHome 2026.12.1)") == (0, 0, 12)
     assert pn.firmware_version("0.0.100") == (0, 0, 100) and pn.firmware_version(None) is None
     assert pn.firmware_version("0.0.3-dev2 (ESPHome 2026.12.1)") == (0, 0, 3)  # a development build of 0.0.3
     assert pn.firmware_version("ESPHome 2026.12.1") is None and pn.firmware_version("") is None
-    monkeypatch.setattr(pn, "PANEL_CONFIGURATIONS_VERSION", "0.0.63")
+    monkeypatch.setattr(pn, "PANEL_CONFIGURATIONS_VERSION", "0.0.13")
 
     def dev(device_id, version, name_by_user=None, disabled_by=None):
         return types.SimpleNamespace(
@@ -95,15 +95,15 @@ def test_a_panel_is_older_when_its_firmware_is_older_than_this_versions_configur
         )
 
     panels = {
-        "old": dev("old", "0.0.62 (ESPHome 2026.12.1)", "Panel one"),
-        "older": dev("older", "0.0.9 (ESPHome 2026.10.1)"),  # 9 < 63 as numbers, not as text
-        "same": dev("same", "0.0.63 (ESPHome 2026.12.1)"),
+        "old": dev("old", "0.0.12 (ESPHome 2026.12.1)", "Panel one"),
+        "older": dev("older", "0.0.9 (ESPHome 2026.10.1)"),  # 9 < 13 as numbers, not as text
+        "same": dev("same", "0.0.13 (ESPHome 2026.12.1)"),
         "newer": dev("newer", "0.0.100 (ESPHome 2026.12.1)"),  # a development build: not older
         "none": dev("none", None),  # no version: nothing to compare
         "off": dev("off", "0.0.9 (ESPHome 2026.10.1)", disabled_by="user"),  # disabled: it does not connect
     }
     monkeypatch.setattr(pn, "_panels", lambda hass: panels)
-    assert pn.older_panels(None) == {"old": ("Panel one", "0.0.62"), "older": ("Older", "0.0.9")}
+    assert pn.older_panels(None) == {"old": ("Panel one", "0.0.12"), "older": ("Older", "0.0.9")}
 
 
 def test_the_firmware_check_runs_at_start_and_after_panel_device_updates(monkeypatch):

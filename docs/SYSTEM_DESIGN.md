@@ -532,8 +532,7 @@ The CGM Report shows the standardized metrics and glucose profile recommended fo
 - References show the DOI as a URL (https://doi.org/...) only.
 
 **Hypoglycemia events** (`report.report_events`): the rule of the clinical consensus, Danne et
-al., 2017, Section 4. Neither the Standards of Care (American Diabetes Association Professional Practice Committee for
-Diabetes, 2026a) nor Battelino et al. (2019) define a start or end rule for an event.
+al., 2017, Section 4. Battelino et al. (2019) define no start or end rule for an event.
 - **Level 1** starts after at least 15 consecutive minutes below 70 mg/dL (readings below 54 included); **level 2**
   starts after at least 15 consecutive minutes below 54 mg/dL.
 - An event starts with its first reading below the limit, at that reading's measurement time (a reading at 10:30:40
@@ -579,7 +578,7 @@ version in that statement that gives both a start and an end; the appendix names
 >
 > *No clinical-care standard.* The clinical-care consensus describes high glucose by the time above 180 mg/dL
 > (10.0 mmol/L) and above 250 mg/dL (13.9 mmol/L) and sets targets for those times (Battelino et al., 2019); the ADA
-> Standards of Care do the same (American Diabetes Association Professional Practice Committee for Diabetes, 2026a,
+> Standards of Care do the same (American Diabetes Association Professional Practice Committee for Diabetes, 2027a,
 > Table 6.2). Neither defines
 > high-glucose events or a target for their number. The 2023 definition exists only for research, so the count has no
 > published target and no clinical interpretation.
@@ -1331,7 +1330,7 @@ calculation or a target is checked against them.
 | Glycemia Risk Index | Klonoff et al. (2023) | `statistics.py`, `…_gri` |
 | Trend categories | Abbott Diabetes Care (2022) | `const.py` `TREND_LIBRE_BANDS` |
 | LO / HI left out of the values, counted in the time in ranges | Other methods: Abbott Diabetes Care (2018), Spartano et al. (2025), Ultragenyx Pharmaceutical Inc. (2024) | `limits.py`, `statistics.py`, `report.py` (GlucoCraft rule) |
-| Standards of Care | American Diabetes Association Professional Practice Committee for Diabetes (2026a) | the research appendix (Table 6.2); context |
+| Standards of Care | American Diabetes Association Professional Practice Committee for Diabetes (2027a) | the research appendix (Table 6.2); context |
 
 The Documentation's References list every source the dashboard cites, including the measurement ranges of other CGM
 systems.
@@ -1344,9 +1343,9 @@ https://freestyleserver.com/Payloads/IFU/2018/ART39660-001_rev-A-Web.pdf
 Abbott Diabetes Care. (2022). *Get started with the FreeStyle Libre 3 system* (ADC-55381 v1.0) [Getting started guide,
 US, mg/dL]. https://www.freestyleprovider.abbott/content/dam/adc/freestyleprovider/countries/us-en/documents/Brochure_FreeStyleLibre3_Getting_Started_Guide.pdf
 
-American Diabetes Association Professional Practice Committee for Diabetes. (2026a). 6. Glycemic goals,
-hypoglycemia, and hyperglycemic crises: Standards of Care in Diabetes—2026. *Diabetes Care, 49*(Suppl. 1), S132–S149.
-https://doi.org/10.2337/dc26-S006
+American Diabetes Association Professional Practice Committee for Diabetes. (2027a). 6. Glycemic goals,
+hypoglycemia, and hyperglycemic crises: Standards of Care in Diabetes—2027. *Diabetes Care, 50*(Suppl. 1), S144–S171.
+https://doi.org/10.2337/dc27-S006
 
 Battelino, T., Alexander, C. M., Amiel, S. A., Arreaza-Rubin, G., Beck, R. W., Bergenstal, R. M., Buckingham, B. A.,
 Carroll, J., Ceriello, A., Chow, E., Choudhary, P., Close, K., Danne, T., Dutta, S., Gabbay, R., Garg, S., Heverly,

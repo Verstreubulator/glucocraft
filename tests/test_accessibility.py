@@ -1102,7 +1102,7 @@ def test_report_page_keeps_the_focus_announces_messages_and_shows_the_choice():
         root.querySelector('button[data-act="labadd"]').onclick({{}});
         const lab = [root.activeElement.getAttribute("id"), root.getElementById("labdate").getAttribute("aria-invalid"),
           root.getElementById("labdate").getAttribute("aria-describedby"), !!root.getElementById("laberr")];
-        const links = root.querySelectorAll("a").map((a) => [a.getAttribute("href"), a.getAttribute("data-act")]);
+        const links = root.querySelectorAll("a").map((a) => a.getAttribute("href"));
         const remove = root.querySelectorAll("button.sm").map((b) => b.getAttribute("aria-label"));
         out({{ empty, focus, pressed, groups, after, lab, links, remove, heading: !!root.querySelector("h2.sr") }});
     """,
@@ -1121,9 +1121,9 @@ def test_report_page_keeps_the_focus_announces_messages_and_shows_the_choice():
     assert same_status and same_alert and status == "" and alert.startswith("The PDF could not be created")
     assert res["lab"] == ["labdate", "true", "laberr", True]
     # the links to the Documentation are real links with their addresses
-    assert ["/glucocraft-home/documentation#references", "references"] in res["links"]
-    assert ["/glucocraft-home/documentation#colors", "colors"] in res["links"]
-    assert all(href for href, _ in res["links"])
+    assert "/glucocraft-home/documentation#references" in res["links"]
+    assert "/glucocraft-home/documentation#colors" in res["links"]
+    assert all(res["links"])
     assert res["heading"]
     report = (WWW / "glucocraft-report.js").read_text(encoding="utf-8")
     # the chosen button is marked by a check mark besides its color; the mark itself is not read
@@ -1282,3 +1282,56 @@ def test_a_mmol_axis_has_one_label_format(value, step, text):
         )["extra"]
         == text
     )
+
+
+@needs_node
+def test_a_link_from_another_page_lands_on_its_section_of_the_documentation():
+    """Home Assistant scrolls a page that it opens to its top about a third of a second later, and keeps a page that
+    was left. A link to a section from another page lands on the section in both cases, below Home Assistant's header;
+    the browser's Back and a user who scrolls are left alone."""
+    from js_i18n import i18n_prelude as prelude
+
+    states = {"sensor.glucocraft_configuration": {"state": "ok", "attributes": {"unit": "mg/dL"}}}
+    out = node_json(
+        prelude(areas=("frontend", "documentation"))
+        + FAKE_DOM
+        + textwrap.dedent("""
+        globalThis.matchMedia = () => ({ matches: false });
+        let now = 1e4, y = 0; const timers = [], on = {}, jumps = [];
+        performance.now = () => now;
+        globalThis.setTimeout = (f, ms) => { timers.push([now + ms, f]); };
+        globalThis.addEventListener = (t, f) => { (on[t] ||= new Set()).add(f); };
+        globalThis.removeEventListener = (t, f) => { on[t]?.delete(f); };
+        const fire = (t) => { for (const f of [...(on[t] || [])]) f({ type: t }); };
+        const pass = (ms) => { const end = now + ms;
+          for (;;) { timers.sort((a, b) => a[0] - b[0]); if (!timers.length || timers[0][0] > end) break;
+            const [at, f] = timers.shift(); now = Math.max(now, at); f(); } now = end; };
+        // each element stands 1000 px below the top of the page; only a jump at once moves the page before the reset
+        El.prototype.getBoundingClientRect = () => ({ top: 1000 - y });
+        El.prototype.scrollIntoView = function (o) { jumps.push([this.getAttribute("id") || this.dataset.sec, o.behavior]);
+          if (o.behavior !== "smooth") y = 936; };
+        """)
+        + DOCS
+        + textwrap.dedent(f"""
+        const hass = {{ states: {json.dumps(states)}, language: "en" }};
+        const reset = () => {{ y = 0; }};               // Home Assistant's scroll to the top
+        location.hash = "#colors"; fire("location-changed");
+        const el = new (customElements.get("glucocraft-documentation"))(); el.setConfig({{}}); el.isConnected = true;
+        el.connectedCallback(); el.hass = hass;
+        pass(100); const early = y; reset(); pass(200); const first = [early, y, jumps[0]];
+        pass(5000); const waiting = timers.length;      // nothing runs on
+        const leave = () => {{ el.disconnectedCallback(); el.isConnected = false; reset(); jumps.length = 0; pass(5000); }};
+        const back = () => {{ el.isConnected = true; el.connectedCallback(); el.hass = hass; }};
+        leave(); location.hash = "#lohi"; fire("location-changed"); back(); reset(); pass(200);
+        const again = [y, jumps[0][0], el.shadowRoot.activeElement?.dataset.sec];
+        leave(); back(); pass(3000); const byBack = jumps.length;
+        leave(); fire("location-changed"); back(); fire("wheel"); reset(); pass(3000); const scrolled = [jumps.length, y];
+        leave(); location.hash = ""; fire("location-changed"); back(); pass(3000); const plain = jumps.length;
+        out({{ first, waiting, again, byBack, scrolled, plain }});
+        """),
+        prelude=False,
+    )
+    assert out["first"] == [936, 936, ["colors", "auto"]] and out["waiting"] == 0
+    assert out["again"] == [936, "lohi", "lohi"]
+    assert out["byBack"] == 0 and out["scrolled"] == [1, 0] and out["plain"] == 0
+    assert "[id], .sh button { scroll-margin-top: calc(var(--header-height, 56px)" in DOCS

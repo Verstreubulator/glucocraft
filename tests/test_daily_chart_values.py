@@ -87,7 +87,7 @@ def test_the_data_view_adds_the_days_unrounded_in_the_display_unit(api_coordinat
     out = asyncio.run(_view(http_api.GlucoCraftDataView).get(_Request(hass, {"daily": "14"})))
     assert len(out["daily"]) == 14 and all(d["mean"] is not None for d in out["daily"])
     assert any(round(d["mean"], 1) != d["mean"] for d in out["daily"])  # unrounded time-weighted means
-    for bad in ("0", "x", "201", "-3", ""):
+    for bad in ("0", "x", "201", "-3", "", "1" * 5000):
         assert "daily" not in asyncio.run(_view(http_api.GlucoCraftDataView).get(_Request(hass, {"daily": bad})))
     mg = out["daily"]
     monkeypatch.setattr(type(api_coordinator), "display_unit", property(lambda self: "mmol/L"))

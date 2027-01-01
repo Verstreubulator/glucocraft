@@ -42,14 +42,16 @@ def whole_days_left_expiry(days: int, now_local: datetime) -> datetime:
 
 
 def moved_more_than_a_day_later(before: datetime, after: datetime) -> bool:
-    """Return True when the expiry `after` is more than a day later than `before`, in local date and time.
+    """Return True when the expiry `after` is more than a day later than `before`, both in elapsed time and in local
+    date and time.
 
     Whole days left end at local midnight (whole_days_left_expiry), and an entity can lower its number a while after
-    midnight: until then its expiry is one day later. On the day the clocks go back that day has 25 hours, and in local
-    date and time it is still one day.
+    midnight: until then its expiry is one day later. Where the clocks go back that day has 25 hours, but it is one day
+    in local date and time; where they go forward at midnight its two ends are 25 hours apart in local date and time, but
+    24 hours have passed.
     """
     local_before, local_after = (dt_util.as_local(when).replace(tzinfo=None) for when in (before, after))
-    return local_after - local_before > timedelta(days=1)
+    return min(after - before, local_after - local_before) > timedelta(days=1)
 
 
 def parse_expiry(state) -> tuple[datetime | None, str]:

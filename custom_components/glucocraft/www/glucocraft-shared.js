@@ -265,6 +265,8 @@ if (!globalThis.glucocraftShared) {
   const unesc = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 
   // ---------------------------------------------------------------- links inside the dashboard
+  // A link (<a href>) to a page of this Home Assistant needs no code: Home Assistant's frontend handles the click on it,
+  // also inside a card, and opens the page without reloading. The two functions are for controls that are no links.
   // a plain click: no modifier key held. With ctrl, meta, shift or alt the browser opens the link itself (a new tab or
   // window), so the card leaves the click to it.
   const gcPlainClick = (e) => !(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey);
@@ -273,6 +275,14 @@ if (!globalThis.glucocraftShared) {
   const gcNavigate = (path) => {
     history.pushState(null, "", path);
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  };
+  // A page whose own language file cannot be read (glucocraftI18n.late) says so in the texts that are loaded, until the
+  // file arrives and the page is drawn: root, the page's shadow root; areas, its areas; drawn once
+  const gcNotLoaded = (root, areas) => {
+    const i18n = globalThis.glucocraftI18n;
+    if (!i18n?.late?.(areas) || !i18n.loaded("frontend") || root.querySelector(".late")) return;
+    root.innerHTML = `<ha-card lang="${i18n.htmlLang}"><p class="late" role="status" style="margin: 0; padding: 16px">${
+      esc(i18n.t("ui.page_not_loaded"))}</p></ha-card>`;
   };
 
   // ---------------------------------------------------------------- spoken text (docs/ACCESSIBILITY.md rule 4; spoken.py)
@@ -820,7 +830,7 @@ if (!globalThis.glucocraftShared) {
     deltaShown, gDelta, gcAxisDecimals, gcAxisText, GMI, gmiMmolFromMean, gmiPctToMmol, gmiMmolToPct,
     CONS_RANGES, STALE_DEFAULT_MIN, RETENTION_DAYS, GC_CONS_GOAL, gcMeets, ENOUGH_DATA_PCT, gcEnoughDataWait,
     setTimeZone, zoneParts, zoneHourStart, zoneTime, zoneDate, sameZoneDay,
-    p2, clock, hour, clockStr, hourLabel, monthName, weekdayName, dayMonth, numDate, esc, unesc, gcPlainClick, gcNavigate,
+    p2, clock, hour, clockStr, hourLabel, monthName, weekdayName, dayMonth, numDate, esc, unesc, gcPlainClick, gcNavigate, gcNotLoaded,
     gcSpeakNumber, gcSpeakUnit, gcSpeak, gcSpeakA1c, gcSpeakAge, gcSpeakTrend, gcSpeakLimit, gcLimitDuration, gcLimitParts, gcLimitSaid, gcSpeakText, gcRender, gcFocusKey, gcRefocus,
     GAP_WINDOW, gcGapThreshold, gcGapThrAt, gcGaps, gcGapIn, gcRunIn, gcLine, first, gcFit, gcGridStep, gcRangeAreas, gcRangeBands, LIMIT_MARK, gcLimitMarks, ZONE_DEFAULT,
     gcPalette, gcContrast,

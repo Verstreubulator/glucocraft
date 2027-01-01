@@ -727,7 +727,8 @@ class GlucoCraftReadout extends GCBase {
       `<div>${ctl}<div class="s" id="lines">${gcSay(s)}</div>${hint}</div></div></ha-card>`;
     const card = this.shadowRoot.querySelector("ha-card");
     card.onclick = (e) => {
-      if (path && !gcPlainClick(e)) return;   // the browser opens the link itself
+      // the link itself is Home Assistant's to follow; a click beside it opens the same page
+      if (path && (e.target?.closest?.("a") || !gcPlainClick(e))) return;
       e.preventDefault();
       if (path) this.nav(path);
       else this.more(this._cfg.view === "today" ? "sensor.glucocraft_24h_consensus_ranges" : ENT.status);
@@ -894,14 +895,6 @@ class GlucoCraftMaintenanceIssues extends GCBase {
       `<div class="t">${esc(gcT("ui.maintenance.title"))}</div><div class="s">${esc(gcMaintenanceLine(issues.length))}</div>` +
       (clock ? `<div class="p">${gcT("ui.maintenance.clock_ahead")}</div>` : "") +
       (issues.length ? `<ul>${issues.map((i) => `<li>${item(i)}</li>`).join("")}</ul>` : "") + `</div></div></ha-card>`;
-    // a plain click opens Home Assistant's Repairs in the same window; with a modifier key the browser opens the link
-    this.shadowRoot.querySelectorAll(`a[href="${REPAIRS_PATH}"]`).forEach((el) => {
-      el.onclick = (e) => {
-        if (!gcPlainClick(e)) return;
-        e.preventDefault();
-        this.nav(REPAIRS_PATH);
-      };
-    });
   }
   getCardSize() { return 2; }
 }
@@ -1095,14 +1088,6 @@ class GlucoCraftPages extends GlucoCraftReadout {
         .row:focus-visible, .btn:focus-visible { outline: 3px solid var(--gp-fg); outline-offset: 2px; }   /* the card's text color */
         ${GC_SR_CSS}
       </style><ha-card lang="${gcLang()}"><div class="box">${rowHtml}<div class="fn">${gcSay(gcT("ui.pages.note"))}</div><div class="btns">${btnHtml}</div></div></ha-card>`;
-    // a plain click (or Enter) opens the page in the dashboard; with a modifier key the browser opens the link itself
-    this.shadowRoot.querySelectorAll("a[data-p]").forEach((el) => {
-      el.onclick = (e) => {
-        if (!gcPlainClick(e)) return;
-        e.preventDefault();
-        this.nav(`${base}/${el.dataset.p}`);
-      };
-    });
   }
 }
 
@@ -1111,7 +1096,7 @@ class GlucoCraftPages extends GlucoCraftReadout {
 // Internal links (beginning with "/") stay in the dashboard; others open in a new tab, and say so to screen readers.
 const gcMiniMd = (md) => esc(md)
   .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => (u.startsWith("/")
-    ? `<a href="${u}" data-nav="${u}">${t}</a>`
+    ? `<a href="${u}">${t}</a>`
     : `<a href="${u}" target="_blank" rel="noopener">${t}<span class="sr"> ${esc(gcT("ui.link.new_tab"))}</span></a>`))
   .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\*([^*]+)\*/g, "<i>$1</i>");
 /**
@@ -1131,13 +1116,6 @@ class GlucoCraftFooter extends GCBase {
         p { margin: 0 0 10px; } p:last-child { margin-bottom: 0; }
         a { color: ${GC_CSS.link}; }
       </style><ha-card lang="${gcLang()}" role="contentinfo">${part(c.key)}${part(c.disclaimer)}${part(c.attribution)}${part(c.license)}</ha-card>`;
-    this.shadowRoot.querySelectorAll("a[data-nav]").forEach((a) => {
-      a.onclick = (e) => {
-        if (!gcPlainClick(e)) return;   // the browser opens the link itself
-        e.preventDefault();
-        this.nav(a.dataset.nav);
-      };
-    });
   }
   getCardSize() { return 2; }
 }

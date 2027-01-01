@@ -4,9 +4,10 @@
 Home Assistant keeps a page that was opened, so the page itself notices that its report is outdated. Rules under test:
   * a new local day in Home Assistant's time zone, or another unit, decimal separator or A1C unit, loads the report
     again with the period and the options chosen, without changing the page meanwhile;
-  * each day and set of settings is asked for once: an answer that still differs starts no loop;
-  * a load that failed for want of a connection is retried at every check, an error of the server after growing waits,
-    a refusal never; the report shown stays;
+  * each day and set of settings is asked for once, and again only after 30 checks: an answer that still differs starts
+    no loop, and a device whose clock is ahead gets the new day's report;
+  * a load that failed for want of a connection is retried at every check, an error of the server, also at the renewal
+    of the sign-in, after growing waits, a refusal never; the report shown stays;
   * a laboratory entry being typed is not interrupted, what was typed is kept, and the focus stays on its control;
   * nothing runs after the page is removed.
 """
@@ -126,6 +127,36 @@ def test_an_answer_that_still_differs_is_asked_for_once():
         out({ unit, clock: asked.length });
     """)
     assert out == {"unit": 2, "clock": 3}
+
+
+def test_a_device_whose_clock_is_ahead_gets_the_new_days_report_later():
+    out = _run("""
+        const early = current, ahead = 10 * 60e3;       // Home Assistant's clock is 10 minutes behind this device's
+        answer = async () => { const t = now; now -= ahead; const d = early(); now = t; return { ok: true, json: async () => d }; };
+        now += 12 * 3600e3 - 60e3; await minutes(7);    // 00:06 here, 23:56 in Home Assistant
+        const first = [asked.length, card.outdated()];
+        await minutes(27); const between = asked.length;
+        await minutes(4); const then = [asked.length, card.outdated()];
+        await minutes(120);
+        out({ first, between, then, end: asked.length });
+    """)
+    assert out == {"first": [2, True], "between": 2, "then": [3, False], "end": 3}
+
+
+def test_a_sign_in_that_cannot_be_renewed_is_retried_and_a_refused_one_is_not():
+    """Home Assistant's fetchWithAuth throws an Error without a status when the server cannot answer the renewal, and a
+    number when it refuses it."""
+    out = _run("""
+        const before = shown();
+        answer = async () => { throw new Error("Unable to fetch tokens"); }; day(1); await minutes(5);
+        const failed = [asked.length, alert().includes("Unable to fetch tokens"), shown() === before];
+        answer = good; await minutes(4); const back = [asked.length, alert()];
+        answer = async () => { throw 2; }; day(1); await minutes(60);
+        out({ failed, back, refused: asked.length, alert: alert() });
+    """)
+    assert out["failed"] == [4, True, True]  # at once, then after 1 and 2 more checks
+    assert out["back"] == [5, ""] and out["refused"] == 6
+    assert "401" in out["alert"] and "undefined" not in out["alert"]
 
 
 def test_a_load_without_a_connection_is_retried_until_it_succeeds():

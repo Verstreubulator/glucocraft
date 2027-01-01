@@ -29,7 +29,7 @@ await GC_SHARED;
 // configuration sensor has no attributes (GlucoCraft reloading). state_attr returns None for a missing attribute, so
 // the templates use default(value, true), which replaces None too
 const { settings: GC, applyRegional, MGDL_PER_MMOLL, esc, unesc, gcRender, css: GC_CSS, gcSpeakText,
-  gcNavigate, gcPlainClick, STALE_DEFAULT_MIN, RETENTION_DAYS, dtx } = globalThis.glucocraftShared;
+  STALE_DEFAULT_MIN, RETENTION_DAYS, dtx } = globalThis.glucocraftShared;
 
 // Glucose in the display unit inside a Jinja template; the template must set `c` (the configuration attributes) first.
 // gv(v): a value or limit stored in mg/dL (a limit entered in mmol/L is stored with one decimal, 8.9 mmol/L = 160.3
@@ -58,7 +58,7 @@ const GJ = "{%- set gmm = (c.unit | default('mg/dL')) == 'mmol/L' -%}" +
 
 // the address of the Documentation page (set by generate() for the dashboard's own path)
 let DOCS_LINK = "documentation";
-// The citation labels of the ADA Standards of Care, Section 6 = 2026a, Section 7 = 2026b (both in Documentation >
+// The citation labels of the ADA Standards of Care, Section 6 = 2027a, Section 7 = 2027b (both in Documentation >
 // References): author names, not translated; the cited-context texts take them as {ada_a} / {ada_b}.
 const ADA_A = "American Diabetes Association Professional Practice Committee for Diabetes, 2027a";
 const ADA_B = "American Diabetes Association Professional Practice Committee for Diabetes, 2027b";
@@ -176,9 +176,9 @@ const texts = (keys) => Object.fromEntries(Object.entries(keys).map(([k, key]) =
 // read as markup.
 const MD_TEMPLATE = /\{\{|\{%|\{#/;   // a Jinja template: rendered by Home Assistant
 const MD_ROW = /^\s*\|/, MD_RULE = /^\s*\|?\s*:?-{3,}/, MD_ITEM = /^\s*(?:([-*])|\d+\.)\s+(.*)$/;
-// a link: an address inside the dashboard ("/...") opens its page without reloading (data-nav), an https address opens
+// a link: an address inside the dashboard ("/...") opens its page without reloading (Home Assistant), an https address opens
 // in a new tab and says so to screen readers (WCAG technique G201), any other address is shown as text only
-const mdLink = (text, url) => (/^\/(?!\/)/.test(url) ? `<a href="${url}" data-nav="${url}">${text}</a>`
+const mdLink = (text, url) => (/^\/(?!\/)/.test(url) ? `<a href="${url}">${text}</a>`
   : /^https?:\/\//.test(url)
     ? `<a href="${url}" target="_blank" rel="noopener">${text}<span class="sr"> ${esc(gcT("ui.link.new_tab"))}</span></a>`
     : text);
@@ -213,9 +213,11 @@ const mdSpoken = (html) => {
     return said === shown ? part : `<span aria-hidden="true">${part}</span><span class="sr">${esc(said)}</span>`;
   }).join("");
 };
-// a mark after a backslash, held as a private-use character (\uE100 + its code) while the marks are read, then put back
+// a mark after a backslash, held as a private-use character (\uE100 + its code) while the marks are read, then put back.
+// Only these six come back (* [ \ ] ` |): the text is already escaped then, so any other character of that range that a
+// name holds stays as it is and never becomes "<" or another character of HTML
 const mdHold = (text) => text.replace(/\\([\\`*|[\]])/g, (m, c) => String.fromCharCode(0xE100 + c.charCodeAt(0)));
-const mdPutBack = (html) => html.replace(/[\uE100-\uE17F]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xE100));
+const mdPutBack = (html) => html.replace(/[\uE12A\uE15B-\uE15D\uE160\uE17C]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xE100));
 /** Return the HTML of a Markdown text; names: the name of each table, in order (else its header row). */
 const mdHtml = (text, names = []) => {
   const lines = mdHold(String(text)).replace(/\r\n?/g, "\n").split("\n"), cells = (row) => row.trim().replace(/^\|/, "")
@@ -322,14 +324,7 @@ class GlucoCraftMarkdown extends HTMLElement {
         </style><ha-card lang="${globalThis.glucocraftI18n.htmlLang}"><div class="md"></div></ha-card>`;
     }
     root.querySelector("ha-card").setAttribute("lang", globalThis.glucocraftI18n.htmlLang);
-    if (!gcRender(root, mdHtml(this._text, this._cfg.tables), root.querySelector(".md"))) return;
-    root.querySelectorAll("a[data-nav]").forEach((a) => {
-      a.onclick = (e) => {
-        if (!gcPlainClick(e)) return;   // the browser opens the link itself
-        e.preventDefault();
-        gcNavigate(a.dataset.nav);
-      };
-    });
+    gcRender(root, mdHtml(this._text, this._cfg.tables), root.querySelector(".md"));
   }
   getCardSize() { return 3; }
 }
@@ -824,6 +819,9 @@ const settingsPage = ({ sub, notes, docsAt }) => sub(gcT("strategy.page.settings
 
 /** Build GlucoCraft's dashboard (strategy `custom:glucocraft`): the Start page and its sub-pages. */
 class GlucoCraftDashboardStrategy extends HTMLElement {
+  // what generate() reads from Home Assistant's registries (the wall panels of the Maintenance page): only a change of
+  // these makes Home Assistant build the dashboard again (Home Assistant 2026.7 and later; older versions ignore it)
+  static registryDependencies = ["entities", "devices"];
   /** Return the dashboard configuration (title and views) for the current Home Assistant state. */
   static async generate(config, hass) {
     await gcI18nLoad(hass);

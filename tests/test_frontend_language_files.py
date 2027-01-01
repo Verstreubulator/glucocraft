@@ -7,7 +7,9 @@ test lets their time pass:
 - a failed download (no connection, a server error, a file that is no JSON, English not found) is tried again after 5,
   15 and 30 seconds, then once a minute; one request per file and try, however many cards wait; logged once;
 - load() ends only when the files are read, so ready() stays false and the cards wait instead of drawing keys;
-- a language without a file (HTTP 404) uses the English texts at once.
+- a language without a file (HTTP 404) uses the English texts at once, a language whose file cannot be read after three
+  tries (20 seconds), until it is read;
+- an English file that cannot be read after three tries is late: the page that needs it says so.
 """
 
 from __future__ import annotations
@@ -96,6 +98,47 @@ def test_a_language_without_a_file_uses_english_at_once_and_a_failed_one_waits()
     assert out["missing"] == [True, "text", 3, 0]  # en, nl, nl-BE
     assert out["waiting"] == [False, False]
     assert out["then"] == [True, "texto", "more", "pt"]
+
+
+@needs_node
+def test_english_stands_in_for_a_language_file_that_is_late_and_the_file_is_used_once_read():
+    out = _module("""
+        answers["en/frontend.json"] = [{ a: "text", b: "more" }];
+        answers["pt/frontend.json"] = [403, 403, 403, 403, { a: "texto" }];
+        const pt = { language: "pt" }, seen = [];
+        i.load(pt);
+        for (const s of [19, 1, 30, 60]) { await pass(s); await settle(); seen.push([i.ready(pt), i.t("a"), i.late()]); }
+        return seen;
+    """)
+    assert out[0] == [False, "a", False]  # not loaded yet: nothing draws
+    assert out[1:] == [[True, "text", False], [True, "text", False], [True, "texto", False]]
+
+
+@needs_node
+def test_a_page_whose_own_english_file_is_late_says_so_until_the_file_arrives():
+    """The address of GlucoCraft's files changes with an update: a browser page opened before it finds them no more."""
+    shared = json.dumps((WWW / "glucocraft-shared.js").as_uri())
+    out = _module(f"""
+        globalThis.window = globalThis; await import({shared});
+        const {{ gcNotLoaded }} = globalThis.glucocraftShared, en = {{ language: "en" }}, both = ["frontend", "documentation"];
+        answers["en/frontend.json"] = [{{ "ui.page_not_loaded": "Reload <it>" }}];
+        answers["en/documentation.json"] = [404, 404, 404, 404, {{ d: "doc" }}];
+        const root = {{ writes: 0, html: "", set innerHTML(v) {{ this.html = v; this.writes += 1; }},
+          querySelector() {{ return this.html.includes('class="late"') ? {{}} : null; }} }};
+        await i.load(en); i.load(en, both);
+        const seen = [];
+        for (const s of [19, 1, 30, 60]) {{
+          await pass(s); await settle(); gcNotLoaded(root, both); gcNotLoaded(root, both);
+          seen.push([i.late(both), root.writes, i.ready(en, both)]);
+        }}
+        gcNotLoaded({{ querySelector: () => null, set innerHTML(v) {{ seen.push("drawn"); }} }}, both);
+        return {{ seen, html: root.html }};
+    """)
+    assert out["seen"] == [[False, 0, False], [True, 1, False], [True, 1, False], [False, 1, True]]
+    assert "Reload &lt;it&gt;" in out["html"] and 'role="status"' in out["html"]
+    for name in ("docs", "report"):
+        source = (WWW / f"glucocraft-{name}.js").read_text(encoding="utf-8")
+        assert source.count("gcNotLoaded(this.shadowRoot, GC_I18N_AREAS);") == 1, name
 
 
 @needs_node

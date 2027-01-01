@@ -30,7 +30,7 @@ const RECOMMENDED = [
 const GLOBALS = [
   "window", "document", "console", "customElements", "HTMLElement", "CustomEvent", "ResizeObserver", "NodeFilter",
   "setTimeout", "clearTimeout", "setInterval", "clearInterval", "URL", "TextDecoder", "localStorage", "history",
-  "location", "matchMedia", "confirm", "fetch",
+  "location", "matchMedia", "confirm", "fetch", "performance", "AbortController",
 ];
 
 module.exports = [

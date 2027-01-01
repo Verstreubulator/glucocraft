@@ -69,6 +69,10 @@ class FakeIssues:
         """The issue registry (this stand-in itself)."""
         return self
 
+    def async_get_issue(self, domain, issue_id):
+        """An open issue, never one the user ignored; None without it."""
+        return types.SimpleNamespace(dismissed_version=None) if issue_id in self.open else None
+
 
 @pytest.fixture
 def issues(monkeypatch):
@@ -911,7 +915,9 @@ class TestCatchUp:
         states = [self._recorded(130 + k, now - 7200 + 300 * k, now - 7200 + 300 * k + 30) for k in range(1, 7)]
         self._recorder(monkeypatch, states)
         assert c.discard_readings_after_clock() == 3
+        before = c.change
         assert asyncio.run(c.async_catch_up()) == 6
+        assert before and c.change and c.change is not before  # Change Over Time has the imported readings at once
         assert c.storage.reading_count == 18 and c.last_reading_ts == now - 7200 + 1800
         assert c._src_last_ts["sensor.p"] == now - 7200 + 1800
 

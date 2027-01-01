@@ -77,7 +77,7 @@ def with_page_keys(d: dict, days: int, unit: str = "mg/dL") -> dict:
             "unit": unit,
             "thresholds": report_threshold_texts(unit),
             **rg.as_dict(),
-            "integration_version": "0.0.46",
+            "integration_version": "0.0.8",
             "ifcc": {"factor": 10.929, "offset": 2.15},
             "license": RS.license_texts(),
             "lab_limits": {"percent": [3.0, 20.0], "mmol_mol": [9.0, 195.0]},

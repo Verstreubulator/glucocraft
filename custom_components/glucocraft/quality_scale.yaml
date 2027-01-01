@@ -60,10 +60,10 @@ rules:
   docs-configuration-parameters: done
   docs-installation-parameters: done
   entity-unavailable:
-    status: exempt
+    status: todo
     comment: >-
-      The last reading stays shown with its own measurement time. The Status and No current data sensors report when
-      the data are not current, so no entity becomes unavailable for that reason.
+      GlucoCraft's own decision: the last reading stays shown with its own measurement time. The Status and No current
+      data sensors report when the data are not current, so no entity becomes unavailable for that reason.
   integration-owner:
     status: done
     comment: >-
@@ -72,7 +72,9 @@ rules:
     status: done
     comment: >-
       One warning when the source in use becomes unavailable or sends no reading for longer than the no-current-data
-      limit, and one info entry when it delivers current readings again; nothing is repeated while either lasts.
+      limit, and one info entry when it delivers current readings again; nothing is repeated while either lasts. The
+      first is a warning and not the info entry that the rule asks for, because Home Assistant's log shows only warnings
+      by default.
   parallel-updates: done
   reauthentication-flow:
     status: exempt
@@ -96,19 +98,19 @@ rules:
     comment: There is nothing to discover. GlucoCraft reads entities that other integrations provide.
   docs-data-update: done
   docs-examples:
-    status: exempt
+    status: todo
     comment: >-
-      GlucoCraft is made available for development and testing. Its documentation describes what its entities contain
-      and provides no automation examples.
+      GlucoCraft's own decision: GlucoCraft is made available for development and testing. Its documentation describes
+      what its entities contain and provides no automation examples.
   docs-known-limitations: done
   docs-supported-devices: done
   docs-supported-functions: done
   docs-troubleshooting: done
   docs-use-cases:
-    status: exempt
+    status: todo
     comment: >-
-      GlucoCraft is made available for development and testing. Its documentation describes what it does, not use
-      cases.
+      GlucoCraft's own decision: GlucoCraft is made available for development and testing. Its documentation describes
+      what it does, not use cases.
   dynamic-devices:
     status: exempt
     comment: GlucoCraft has one fixed device, created with the entry.
@@ -129,9 +131,10 @@ rules:
   exception-translations: done
   icon-translations: done
   reconfiguration-flow:
-    status: exempt
+    status: todo
     comment: >-
-      The Configure screens change every setting, the sources included, without removing the entry.
+      GlucoCraft's own decision: the Configure screens change every setting, the sources included, without removing the
+      entry, so there is no second place to change them.
   repair-issues: done
   stale-devices:
     status: exempt

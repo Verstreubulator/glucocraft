@@ -782,10 +782,16 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
         self._check_clock()
         self._clear_former_source_issues()
         # the notices about numbers beyond a sensor limit set by hand start again with every start of the entry (a
-        # settings change restarts it): the next such number opens them again (_check_hand_limits)
+        # settings change restarts it): the next such number opens them again (_check_hand_limits). One that the user
+        # ignored stays ignored while that limit is still set by hand
         for entity in [e for e in (self._glucose_entity, self._secondary_entity) if e]:
-            for prefix in (HAND_LOW_ISSUE_PREFIX, HAND_HIGH_ISSUE_PREFIX):
-                ir.async_delete_issue(self.hass, DOMAIN, f"{prefix}{entity}")
+            limits = self._source_limits(entity)
+            for prefix, by_hand in (
+                (HAND_LOW_ISSUE_PREFIX, lower_set_by_hand(limits)),
+                (HAND_HIGH_ISSUE_PREFIX, upper_set_by_hand(limits)),
+            ):
+                if not (by_hand and self._issue_ignored(f"{prefix}{entity}")):
+                    ir.async_delete_issue(self.hass, DOMAIN, f"{prefix}{entity}")
 
         # Import from Home Assistant's history: the whole retention when the store is empty or very small, else the
         # readings recorded after the newest stored one. This runs before the source listeners start (a live reading
@@ -1051,6 +1057,8 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
             stored = await self._import_primary_history(after)
             if stored:
                 await self.hass.async_add_executor_job(self.locked, self._after_catch_up)
+                # the imported readings can lie at any time of the past: every statistic again
+                await self.hass.async_add_executor_job(self.locked, self._recompute_stats, int(time.time()))
                 self.async_set_updated_data(self.data)
             return stored
         finally:
@@ -1138,11 +1146,15 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
         self.hass.loop.call_soon_threadsafe(self._state_store.async_delay_save, self._state_data, 2)
 
     def _check_new_sensor(self, expiry) -> None:
-        """Start a warm-up when a new sensor is seen (the expiry moved more than a day later); save the expiry."""
-        # (GlucoCraft rule: 1 day, well above the clock jitter of an expiry entity.)
+        """Start a warm-up when a new sensor is seen (the expiry moved more than a day later and is more than a day
+        away); save the expiry."""
+        # (GlucoCraft rule: 1 day, well above the clock jitter of an expiry entity. More than a day away: whole days
+        # left are read as the end of a local day, so the expiry of an entity that stays at "0 d" moves a day later every
+        # day, without a new sensor.)
         if (
             self._last_expiry is not None
             and moved_more_than_a_day_later(self._last_expiry, expiry)
+            and expiry - dt_util.utcnow() > timedelta(days=1)
             and not self.sensor_warming_up
         ):
             self.sensor_warming_up = True
@@ -2431,10 +2443,11 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
         (_process_reading).
 
         A start later than the clock was the clock's time while it was ahead: neither a reading nor the 24 hours could
-        end the warm-up until then, so it counts from now on."""
+        end the warm-up until then, so it counts from now on. Not while the clock itself is behind (clock_behind): then
+        the start is right and the clock is not."""
         if not self.sensor_warming_up or not self.warmup_started_at:
             return
-        if self.warmup_started_at - now > self.CLOCK_MARGIN_SECONDS:
+        if self.warmup_started_at - now > self.CLOCK_MARGIN_SECONDS and not self.clock_behind(now):
             self.warmup_started_at = now
             self._schedule_state_save()
         if now - self.warmup_started_at < self.WARMUP_MAX_SECONDS:

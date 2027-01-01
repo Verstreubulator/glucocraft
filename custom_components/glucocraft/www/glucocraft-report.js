@@ -29,8 +29,8 @@ const gcT = (key, params) => globalThis.glucocraftI18n.t(key, params);
 const GC_SHARED = globalThis.glucocraftShared ? Promise.resolve() : import(new URL("./glucocraft-shared.js", import.meta.url).href);
 await GC_SHARED;
 const { settings: GC, round, nf, dtx, gU, gD, gF, p2, clock, hour, esc, unesc, gcSpeakNumber, gcSpeak, gcSpeakLimit,
-  gcSpeakText, gcRender, css: GC_CSS, MGDL_PER_MMOLL, ZONE_DEFAULT, GC_CONS_GOAL, gcFit, gcNavigate,
-  gcPlainClick, gcAxisText, setTimeZone, zoneParts } = globalThis.glucocraftShared;
+  gcSpeakText, gcRender, css: GC_CSS, MGDL_PER_MMOLL, ZONE_DEFAULT, GC_CONS_GOAL, gcFit, gcNotLoaded,
+  gcAxisText, setTimeZone, zoneParts } = globalThis.glucocraftShared;
 // The disclaimer (the catalogue's disclaimer.text, its first sentence in bold) stands once, in About This Report, as in
 // the PDF; the last section, License, has the license notice.
 
@@ -54,7 +54,7 @@ const RADA = { ada_a: "American Diabetes Association Professional Practice Commi
 // sets its own before it draws, so that two cards with different paths each link to their own).
 let RT_BASE = "/glucocraft-home";
 const rDocUrl = (section) => `${RT_BASE}/documentation#${section}`;
-const rDocLink = (act, key) => `<a class="lnk" href="${esc(rDocUrl(act))}" data-act="${act}">${gcT(key)}</a>`;
+const rDocLink = (act, key) => `<a class="lnk" href="${esc(rDocUrl(act))}">${gcT(key)}</a>`;
 // the sensor-active label, wherever the percentage is shown alone (its explanation is shown once, under Data Quality)
 const rSA = () => gcT("report.sensor_active.label");
 // the report options (shared names, services.yaml): the option and the keys of its label and its description; the
@@ -411,6 +411,7 @@ const R_SETTINGS = ["unit", "decimal_separator", "a1c_unit", "time_format", "dat
 const R_CHECK_MS = 60e3;        // how often the open page compares them, and retries a load that failed
 const R_DAY_GRACE_MS = 300e3;   // a new day counts from 5 minutes after midnight: this device's clock can be ahead
 const R_RETRY_MAX = 60;         // the longest wait, in checks, between two retries while the server answers with errors
+const R_AGAIN = 30;             // the wait, in checks, until a report that came but is still outdated is asked for again
 const R_ENTRY_IDLE_MS = 300e3;  // a laboratory entry without a key press for so long no longer holds back a load
 // the last full day in Home Assistant's time zone, "YYYY-MM-DD": the day a new report ends with
 const rLastDay = () => {
@@ -445,6 +446,7 @@ class GlucoCraftReport extends HTMLElement {
     setTimeZone(hass.config?.time_zone);   // the days of rLastDay
     // the language catalogues first (also after a change of the language): nothing is drawn before they are loaded
     if (!gcI18nReady(hass)) {
+      gcNotLoaded(this.shadowRoot, GC_I18N_AREAS);
       if (!this._i18nWait) this._i18nWait = gcI18nLoad(hass).then(() => { this._i18nWait = null; this.hass = this._hass; });
       return;
     }
@@ -473,8 +475,9 @@ class GlucoCraftReport extends HTMLElement {
   }
   /**
    * Load the report again, with the period and the options chosen, when its data are outdated or when the last load
-   * failed and its retry is due. Each day and set of settings is asked for once, so that a device with a wrong clock
-   * or an answer that still differs starts no loop; a failed load is retried by the checks (tick: one more check).
+   * failed and its retry is due. Each day and set of settings is asked for once, and again only after R_AGAIN checks,
+   * so that a device with a wrong clock or an answer that still differs starts no loop; a failed load is retried by
+   * the checks (tick: one more check).
    */
   refresh(tick = false) {
     if (!this._started || this.entering()) return;
@@ -555,17 +558,22 @@ class GlucoCraftReport extends HTMLElement {
       }
       data = await r.json();
     } catch (e) {
-      error = e.refused ? e.message : gcT("report_page.status.load_failed", { error: e.message });
-      // no connection (fetch rejects with a TypeError): retried at every check. An error of the server, or 404 while
-      // GlucoCraft reloads: after 1, 2, 4 ... checks. Any other answer (a refusal, no permission) would not change
+      // Home Assistant's fetchWithAuth renews the sign-in first: refused, it throws a number, and when the server
+      // could not answer, an Error without a status
+      const renewal = e instanceof Error && !(e instanceof TypeError) && e.status === undefined;
+      error = e.refused ? e.message : gcT("report_page.status.load_failed", { error: e.message ?? "HTTP 401" });
+      // no connection (fetch rejects with a TypeError): retried at every check. An error of the server, also at the
+      // renewal, or 404 while GlucoCraft reloads: after 1, 2, 4 ... checks. Any other answer (a refusal, no
+      // permission) would not change
       if (e instanceof TypeError) wait = 1;
-      else if (e.status === 404 || e.status >= 500) wait = Math.min(2 ** this._failed++, R_RETRY_MAX);
+      else if (renewal || e.status === 404 || e.status >= 500) wait = Math.min(2 ** this._failed++, R_RETRY_MAX);
     }
     if (seq !== this._seq) return;                    // a period chosen since: its own request draws the page
     this._loading = false;
     // a laboratory entry begun meanwhile is not interrupted: asked again at the first check after it
     if (again && this.entering()) { this._retryIn = 1; return; }
-    if (data) { this._data = data; this._failed = 0; }
+    // a device whose clock is ahead asks before Home Assistant's day has ended: asked again later
+    if (data) { this._data = data; this._failed = 0; if (this.outdated()) wait = R_AGAIN; }
     // another message (a print that failed) is replaced only by an error, or when the user chose the report
     if (error || !again || this._alert === this._error) this._alert = error;
     this._error = error;
@@ -999,7 +1007,7 @@ class GlucoCraftReport extends HTMLElement {
       el.onchange = () => { this._opts[el.dataset.opt] = !!el.checked; this._data = null; this.load(); };
     });
     root.querySelectorAll("[data-act]").forEach((el) => {
-      el.onclick = (e) => {
+      el.onclick = () => {
         const [a, v] = el.dataset.act.split(":");
         if (a === "days") { this._days = Number(v); this._data = null; this.load(); }
         else if (a === "full") { this._full = v === "1"; this._data = null; this.load(); }
@@ -1007,11 +1015,6 @@ class GlucoCraftReport extends HTMLElement {
         else if (a === "two") { this._two = v === "1"; this.draw(); }
         else if (a === "pdf") this.pdf();
         else if (a === "print") this.print();
-        else if (a === "references" || a === "colors") {   // the Documentation page of this dashboard, at that section
-          if (!gcPlainClick(e)) return;   // the browser opens the link itself
-          e.preventDefault();
-          gcNavigate(el.getAttribute("href"));   // the link's own address: this card's Documentation path
-        }
         else if (a === "labdel") { if (confirm(gcT("report_page.status.lab_remove_confirm", { date: v }))) this.lab("remove_lab_a1c", v); }
         else if (a === "labadd") {
           const date = root.getElementById("labdate").value, entered = root.getElementById("laba1c").value;

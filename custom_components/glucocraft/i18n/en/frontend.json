@@ -927,6 +927,7 @@
   "ui.note.target.time_below_70": "Consensus target <4% (Battelino et al., 2019)",
   "ui.note.tight_range": "Tight range (Battelino et al., 2023); no target for clinical care",
   "ui.open": "Open {name}",
+  "ui.page_not_loaded": "This page could not be loaded. Reload it in the browser; in the Home Assistant app, close the app and open it again.",
   "ui.pages.head_14d": "{percent} in range {range} {unit}",
   "ui.pages.note": "✓ / ✗: time in range, last 14 days, compared with the consensus target more than 70% or the custom goal; shown only with at least 70% sensor active (the condition of Battelino et al., 2019). This method is a GlucoCraft rule.",
   "ui.per_day": "{duration} per day",

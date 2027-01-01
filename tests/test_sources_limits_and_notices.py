@@ -13,11 +13,13 @@ Rules under test:
 - A newest reading more than 5 minutes ahead of the clock is untrusted and always raises the clock notice.
 - A report period that does not exist is refused with 400 and the refusal's text.
 - The diagnostics redact the custom ranges and goals and say whether they are set; they name the country.
-- The expiry entity, the sensor limits set by hand and the phones without anything to send are pointed out.
+- The expiry entity, the sensor limits set by hand and the phones without anything to send are pointed out; such a
+  notice that the user ignored does not come back as a new one while it is not known whether its cause is over.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import struct
 import time
@@ -40,9 +42,11 @@ from glucocraft.maintenance import MaintenanceIssues
 from glucocraft.storage import GlucoseReading
 
 from conftest import add_reading
+from ha_stub import ISSUE_REGISTRY
 from test_clock_and_sources import FakeIssues
 from test_data_path import source_coordinator, state
 from test_diagnostics import _redact
+from test_settings_harness import entry, make_hass
 
 STRINGS = json.loads(
     (Path(__file__).resolve().parents[1] / "custom_components/glucocraft/strings.json").read_text(encoding="utf-8")
@@ -382,7 +386,61 @@ def test_an_unrecognized_expiry_value_ten_checks_in_a_row(tmp_path, issues):
     assert issues.open[co.EXPIRY_ISSUE_ID]["translation_key"] == "expiry_entity_unrecognized"
 
 
+def _ignore(issue_id):
+    """The user selects Ignore on this notice."""
+    ISSUE_REGISTRY.issues[(C.DOMAIN, issue_id)].dismissed_version = "2026.12.4"
+
+
+@pytest.mark.parametrize("ignored", [True, False])
+def test_an_ignored_expiry_notice_is_kept_while_its_cause_is_not_known_to_be_over(tmp_path, ignored):
+    past = datetime.fromtimestamp(time.time() - 86400 - 60, UTC).isoformat()
+    key = (C.DOMAIN, co.EXPIRY_ISSUE_ID)
+
+    def opened(value, checks=1):
+        c = _expiry_coordinator(tmp_path, value)
+        c.no_current_data = False
+        for _ in range(checks):
+            c._check_expiry_entity()
+        assert key in ISSUE_REGISTRY.issues
+        if ignored:
+            _ignore(co.EXPIRY_ISSUE_ID)
+        return c
+
+    def check(c):
+        c._check_expiry_entity()
+        return key in ISSUE_REGISTRY.issues
+
+    c = opened(past)
+    c.no_current_data = True  # a data gap: whether the entity is wrong cannot be seen
+    assert check(c) is ignored
+    c.no_current_data = False
+    assert check(c) and (ISSUE_REGISTRY.issues[key].dismissed_version is not None) is ignored
+    c.hass.states.d["sensor.expiry"].state = datetime.fromtimestamp(time.time() + 86400, UTC).isoformat()
+    assert not check(c)  # over: the choice ends with the notice
+    c = opened("soon", checks=10)
+    c._expiry_unrecognized = 0  # a start
+    assert check(c) is ignored
+    c = opened(None)
+    c._watch_source = False  # a start: Home Assistant has not started yet
+    assert check(c) is ignored
+
+
 # ------------------------------------------------------------------------------------------------ the sensor limits
+@pytest.mark.parametrize(
+    ("limit", "ignored", "kept"), [("50", True, True), ("50", False, False), ("auto", True, False)]
+)
+def test_an_ignored_hand_limit_notice_survives_a_start_while_the_limit_is_set(tmp_path, limit, ignored, kept):
+    hass = make_hass(tmp_path)
+    issue_id = f"{co.HAND_LOW_ISSUE_PREFIX}sensor.p"
+    ISSUE_REGISTRY.create(C.DOMAIN, issue_id, translation_key="hand_limit_low")
+    if ignored:
+        _ignore(issue_id)
+    c = co.GlucoCraftCoordinator(hass, "t", entry(glucose_entity="sensor.p", **{C.CONF_SENSOR_LOWER_LIMIT: limit}))
+    c.hass = hass
+    asyncio.run(c.async_setup())
+    assert ((C.DOMAIN, issue_id) in ISSUE_REGISTRY.issues) is kept
+
+
 def test_a_number_below_a_lower_limit_set_by_hand_is_pointed_out(tmp_path, issues):
     c = source_coordinator(tmp_path, config={C.CONF_SENSOR_LOWER_LIMIT: "50"})
     assert c._source_reading("sensor.p", state("45")) == (50.0, "low")

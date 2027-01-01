@@ -289,12 +289,13 @@ class IssueRegistry:
         self.issues: dict[tuple[str, str], types.SimpleNamespace] = {}
 
     def create(self, domain: str, issue_id: str, **kwargs) -> None:
-        """Create or replace a Repairs issue (active)."""
+        """Create or replace a Repairs issue (active); one the user ignored stays ignored, as in Home Assistant."""
+        former = self.issues.get((domain, issue_id))
         self.issues[(domain, issue_id)] = types.SimpleNamespace(
             domain=domain,
             issue_id=issue_id,
             active=True,
-            dismissed_version=None,
+            dismissed_version=former.dismissed_version if former else None,
             translation_key=kwargs.get("translation_key"),
             translation_placeholders=kwargs.get("translation_placeholders"),
             is_persistent=kwargs.get("is_persistent"),
@@ -302,6 +303,10 @@ class IssueRegistry:
             severity=kwargs.get("severity"),
             data=kwargs.get("data"),
         )
+
+    def async_get_issue(self, domain: str, issue_id: str) -> types.SimpleNamespace | None:
+        """Return an issue, or None."""
+        return self.issues.get((domain, issue_id))
 
 
 ENTITY_REGISTRY = EntityRegistry()

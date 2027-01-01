@@ -212,7 +212,7 @@ COUNTRIES = {
     # country, language: time, date, first weekday, decimal, A1C unit, paper
     ("US", "en"): ("12", "MDY", 6, ".", "percent", "letter"),
     ("CA", "en"): ("12", "YMD", 6, ".", "percent", "letter"),
-    ("CA", "fr"): ("12", "YMD", 6, ",", "percent", "letter"),
+    ("CA", "fr"): ("24", "YMD", 6, ",", "percent", "letter"),
     ("GB", "en"): ("24", "DMY", 0, ".", "mmol_mol", "a4"),
     ("DE", "de"): ("24", "DMY", 0, ",", "both", "a4"),
     ("FR", "fr"): ("24", "DMY", 0, ",", "both", "a4"),

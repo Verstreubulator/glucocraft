@@ -5,8 +5,10 @@ missing recorder.
 - An expiry entity's number that gives no representable time (an epoch in micro- or nanoseconds, "inf", "nan", a huge
   time left) is "unrecognized" like any other unreadable state; reading it never raises, also not at setup.
 - An expiry in whole days left that moves by one local day is no new sensor, also on the day of 25 hours when the clocks
-  go back.
-- A warm-up that began while the clock was ahead ends with the first reading after the clock is right again.
+  go back and where they go forward at midnight; nor is an entity that stays at "0 d" after the expiry.
+- A warm-up that began while the clock was ahead ends with the first reading after the clock is right again; a start with
+  the clock behind leaves the warm-up's start as it is.
+- The readings imported after the clock was behind are in every statistic at once, Change Over Time included.
 - A fault in a source-notice check never skips the timer's save of new readings and its entity refresh.
 - Without Home Assistant's recorder (it is optional) the history import is skipped quietly: no error in the log and no
   Repairs notice, also not at the catch-up after the clock was behind.
@@ -19,7 +21,7 @@ import logging
 import os
 import time
 import types
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -77,7 +79,17 @@ def test_an_unreadable_expiry_number_does_not_stop_setup(tmp_path, monkeypatch):
     assert c.display_status  # the Status and Spoken summary sensors read it
 
 
-@pytest.mark.parametrize("zone", ["America/Los_Angeles", "Europe/Berlin", "Australia/Lord_Howe", "UTC"])
+@pytest.fixture
+def before_2026(monkeypatch):
+    """The clock at the end of 2025, before every expiry of the tests below."""
+    monkeypatch.setattr(ex.dt_util, "utcnow", lambda: datetime(2025, 12, 28, 12, tzinfo=UTC))
+
+
+ZONES = ["America/Los_Angeles", "Europe/Berlin", "Australia/Lord_Howe", "America/Santiago", "Africa/Cairo", "UTC"]
+
+
+@pytest.mark.usefixtures("before_2026")
+@pytest.mark.parametrize("zone", ZONES)
 def test_an_expiry_one_local_day_later_is_no_new_sensor(tmp_path, monkeypatch, zone):
     """An entity that lowers its whole days left a while after midnight gives an expiry one day later until then. On
     every day of a year, that is no new sensor; an expiry two days later is one."""
@@ -94,6 +106,7 @@ def test_an_expiry_one_local_day_later_is_no_new_sensor(tmp_path, monkeypatch, z
             assert c.sensor_warming_up is new_sensor, (today, expiry)
 
 
+@pytest.mark.usefixtures("before_2026")
 @pytest.mark.parametrize(("seconds", "new_sensor"), [(86400, False), (86401, True), (-86401, False)])
 def test_a_new_sensor_is_an_expiry_more_than_a_day_later(tmp_path, monkeypatch, seconds, new_sensor):
     c = _set_up(tmp_path, monkeypatch)
@@ -101,6 +114,41 @@ def test_a_new_sensor_is_an_expiry_more_than_a_day_later(tmp_path, monkeypatch, 
     c._last_expiry = before
     c._check_new_sensor(datetime.fromtimestamp(before.timestamp() + seconds, UTC))
     assert c.sensor_warming_up is new_sensor
+
+
+@pytest.mark.parametrize("days", [1, 2, 3, 30])
+def test_an_entity_that_stays_at_0_days_is_no_new_sensor(tmp_path, monkeypatch, days):
+    """ "0 d" is read as the end of today, so the saved expiry of `days` days ago is that much earlier."""
+    c = _set_up(tmp_path, monkeypatch)
+    zero = types.SimpleNamespace(state="0", attributes={"unit_of_measurement": "d"})
+    expiry, _ = ex.parse_expiry(zero)
+    c._last_expiry = expiry - timedelta(days=days)
+    c._check_new_sensor(expiry)
+    assert c.sensor_warming_up is False and c._last_expiry == expiry
+
+
+def test_a_start_with_the_clock_behind_keeps_the_warm_ups_start(tmp_path, monkeypatch):
+    c = _set_up(tmp_path, monkeypatch)
+    now = int(time.time())
+    assert c._process_locked("sensor.p", "P", 120.0, now - 1500, True) == 2
+    for behind in (7200, 30 * 3600):
+        c.sensor_warming_up, c.warmup_started_at = True, now - 1200
+        c._end_overlong_warmup(now - behind)
+        assert c.sensor_warming_up is True and c.warmup_started_at == now - 1200, behind
+        c._end_overlong_warmup(now)
+        assert c.sensor_warming_up is True and c.warmup_started_at == now - 1200, behind
+
+
+def test_a_warm_up_start_a_little_later_than_the_clock_is_kept(tmp_path, monkeypatch):
+    c = _set_up(tmp_path, monkeypatch)
+    saved, now = [], int(time.time())
+    c._schedule_state_save = lambda: saved.append(c.warmup_started_at)
+    c.sensor_warming_up, c.warmup_started_at = True, now + c.CLOCK_MARGIN_SECONDS
+    c._end_overlong_warmup(now)
+    assert c.warmup_started_at == now + c.CLOCK_MARGIN_SECONDS and saved == []
+    c.warmup_started_at += 1
+    c._end_overlong_warmup(now)
+    assert saved == [now]  # corrected, and the corrected start is saved
 
 
 def test_a_warm_up_that_began_while_the_clock_was_ahead_ends(tmp_path, monkeypatch):

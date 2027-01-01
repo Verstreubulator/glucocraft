@@ -19,7 +19,7 @@
   "report.about.period.lead": "Report period:",
   "report.about.report.body": "GlucoCraft is not affiliated with or endorsed by the cited authors or any CGM manufacturer. The values are calculated from the data received from the glucose sources and can differ from the reports of the CGM manufacturer's software.",
   "report.about.report.lead": "This report:",
-  "report.about.rounding.body": "every value is calculated from the readings as stored and rounded once, where it is shown: percentages to one decimal (two where one decimal would show a target's value that the value does not meet), glucose in mg/dL to whole numbers and in mmol/L to one decimal, with halves rounded away from zero. This method is a GlucoCraft rule.",
+  "report.about.rounding.body": "every value is calculated from the readings as stored and rounded once, where it is shown: percentages to one decimal (two where one decimal would show a target's value that the value does not meet), glucose in mg/dL to whole numbers and in mmol/L to one decimal, with halves rounded away from zero. Because each percentage is rounded on its own, percentages that belong together can add up to slightly more or less than 100%. This method is a GlucoCraft rule.",
   "report.about.rounding.lead": "Rounding:",
   "report.about.source.body": "{name}.",
   "report.about.source.lead": "Data source.",

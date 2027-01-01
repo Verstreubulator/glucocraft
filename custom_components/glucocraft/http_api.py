@@ -313,9 +313,10 @@ class GlucoCraftDataView(HomeAssistantView):
         if stats:
             data["stats"] = _period_json(stats, period_seconds, unit)
         # the daily values of the last N local days (1 to the retention); another value adds nothing. isascii() first:
-        # isdigit() is also True for digits such as "²" that int() cannot read
+        # isdigit() is also True for digits such as "²" that int() cannot read; the length, because int() refuses a
+        # number of thousands of digits
         days = request.query.get("daily", "")
-        if days.isascii() and days.isdigit() and 1 <= int(days) <= DEFAULT_RETENTION_DAYS:
+        if len(days) <= 4 and days.isascii() and days.isdigit() and 1 <= int(days) <= DEFAULT_RETENTION_DAYS:
             data["daily"] = await hass.async_add_executor_job(_daily, coordinator, int(days), now, unit)
 
         return self.json(data)

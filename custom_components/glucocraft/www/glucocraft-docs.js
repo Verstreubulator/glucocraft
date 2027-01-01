@@ -31,7 +31,7 @@ await GC_SHARED;
 // configuration sensor has no attributes (GlucoCraft reloading); CONS_RANGES: the consensus ranges (mg/dL)
 const { round, MGDL_PER_MMOLL, CONS_MMOLL, esc, ZONE_DEFAULT, gcPalette, applyRegional, dtx,
   gcSpeakText, css: GC_CSS, gcGapThreshold, CONS_RANGES, STALE_DEFAULT_MIN, RETENTION_DAYS, gcFocusKey,
-  gcRefocus } = globalThis.glucocraftShared;
+  gcRefocus, gcNotLoaded } = globalThis.glucocraftShared;
 
 // ------------------------------------------------------------------ references (APA 7th edition)
 // id: [in-text label (APA author-date, without parentheses), reference entry (APA 7, HTML), DOI, PMID, other link].
@@ -586,7 +586,14 @@ const docsSignature = (language, a) => {
     a.integration_version || null]);
 };
 // the page's style sheet (draw writes it with the page)
+// when a link of Home Assistant was last followed (ms of the page; the browser's Back is none: Home Assistant then puts
+// the page back at the place where it was left)
+let linkFollowed = -Infinity;
+window.addEventListener?.("location-changed", () => { linkFollowed = performance.now(); });
+
 const GCDOCS_STYLE = `<style>
+        /* a target of a link stops below Home Assistant's header, which lies over the page */
+        [id], .sh button { scroll-margin-top: calc(var(--header-height, 56px) + var(--safe-area-inset-top, 0px) + 8px); }
         :host { display: block; }
         ha-card { padding: 8px 16px 14px; color: var(--primary-text-color); font-size: 15px; line-height: 1.5; }
         .bar { display: flex; justify-content: flex-end; gap: 14px; font-size: 14px; }
@@ -674,6 +681,7 @@ class GlucoCraftDocumentation extends HTMLElement {
     this._hass = hass;
     // the first render waits for the language's document
     if (!gcI18nReady(hass)) {
+      gcNotLoaded(this.shadowRoot, GC_I18N_AREAS);
       if (!this._loading) this._loading = gcI18nLoad(hass).then(() => { this._loading = null; this._sig = null; this.hass = this._hass; });
       return;
     }
@@ -688,6 +696,8 @@ class GlucoCraftDocumentation extends HTMLElement {
   // changes only the address: the page follows it, as it follows the address it opens with (_openHash, set by draw)
   connectedCallback() {
     this._onHash ||= () => this._openHash?.(location.hash.slice(1));
+    // Home Assistant keeps a page that was left: a link from another page to a section of it only puts it back
+    if (this._drawnOnce && performance.now() - linkFollowed < 3000) this._openHash?.(location.hash.slice(1), true);
     window.addEventListener("location-changed", this._onHash);
     window.addEventListener("hashchange", this._onHash);
   }
@@ -818,24 +828,43 @@ class GlucoCraftDocumentation extends HTMLElement {
     // reduced-motion setting is on, and the focus moves to the target (WCAG 2.4.3), so that the keyboard and the
     // screen reader continue from there: a section's heading button, an anchor or a reference entry.
     const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? "auto" : "smooth";
-    const arrive = (el, block = "start") => {
+    const arrive = (el, block = "start", how = behavior) => {
       if (!el?.scrollIntoView) return;
       if (!el.matches("button, a[href]")) el.setAttribute("tabindex", "-1");
-      el.scrollIntoView({ behavior, block });
+      el.scrollIntoView({ behavior: how, block });
       el.focus({ preventScroll: true });
     };
-    const goSec = (id) => { show(id, true); arrive(root.querySelector(`.sh button[data-sec="${id}"]`)); };
+    const secHead = (id) => root.querySelector(`.sh button[data-sec="${id}"]`);
+    const goSec = (id) => { show(id, true); arrive(secHead(id)); };
+    // The page was opened at a section (from another page, or by its address): Home Assistant scrolls a page that it
+    // opens to the top a moment later, so the target is put in its place at once, and again when the page has moved,
+    // for 2 seconds or until the user scrolls, points or presses a key.
+    const arriveAndStay = (el) => {
+      if (!el?.scrollIntoView) return;
+      const place = () => el.getBoundingClientRect?.().top ?? 0, end = performance.now() + 2000, stop = new AbortController();
+      ["wheel", "touchstart", "pointerdown", "keydown"].forEach((type) => window.addEventListener(type, () => stop.abort(),
+        { capture: true, passive: true, signal: stop.signal }));
+      arrive(el, "start", "auto");
+      let at = place();
+      const check = () => {
+        if (stop.signal.aborted) return;
+        if (performance.now() > end || this.isConnected === false) { stop.abort(); return; }
+        if (Math.abs(place() - at) > 2) { el.scrollIntoView({ behavior: "auto", block: "start" }); at = place(); }
+        setTimeout(check, 50);
+      };
+      setTimeout(check, 50);
+    };
     root.querySelectorAll("a.sec").forEach((a) => (a.onclick = (e) => { e.preventDefault(); goSec(a.dataset.sec); }));
     // a later address with a section or an anchor (a link elsewhere on the page) opens it the same way
-    this._openHash = (h) => {
+    this._openHash = (h, opened = false) => {
       const sec = ANCHORS[h] || (SECTIONS.some(([id]) => id === h) ? h : "");
       if (!sec) return;
       show(sec, true);
-      if (ANCHORS[h] && root.getElementById(h)) arrive(root.getElementById(h)); else goSec(sec);
+      (opened ? arriveAndStay : arrive)((ANCHORS[h] && root.getElementById(h)) || secHead(sec));
     };
     // (an anchor that is not on the page opens its section). After a short wait, so that the browser has laid out the
     // sections just drawn and the dashboard around the page before the scroll; a scroll at once can stop short.
-    if (toSec) setTimeout(() => { show(toSec, true); if (inner && root.getElementById(inner)) arrive(root.getElementById(inner)); else goSec(toSec); }, 50);
+    if (toSec) setTimeout(() => this._openHash(inner || toSec, true), 50);
     root.getElementById("all").onclick = () => SECTIONS.forEach(([id]) => show(id, true));
     root.getElementById("none").onclick = () => SECTIONS.forEach(([id]) => show(id, false));
     root.querySelectorAll("a.cite").forEach((a) => (a.onclick = (e) => {

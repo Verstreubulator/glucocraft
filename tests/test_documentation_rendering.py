@@ -282,4 +282,4 @@ def test_a_link_elsewhere_on_the_page_opens_its_section():
     js = DOCS_JS
     assert 'window.addEventListener("location-changed", this._onHash);' in js
     assert 'window.addEventListener("hashchange", this._onHash);' in js
-    assert "this._openHash = (h) => {" in js
+    assert "this._openHash = (h, opened = false) => {" in js
