@@ -1,8 +1,9 @@
-# The test suite, ruff and ESLint (tests/README.md). On every push and pull request: ruff, the suite without the slow
-# PDF renders (with ESLint on the dashboard files), and the tests on Home Assistant itself (tests_ha/) on the oldest
-# supported and the newest tested Home Assistant. Every night, on a release tag and when started by hand: the whole
-# suite, the PDF renders included. Python 3.14: Home Assistant requires it from 2026.3, the oldest Home Assistant
-# release GlucoCraft supports (hacs.json).
+# The test suite, ruff and ESLint (tests/README.md). On every push (a release tag included) and pull request, every
+# night and when started by hand, always the same: ruff, the whole suite in two parts side by side (the slow tests,
+# which render whole reports and PDFs, and all the others, with ESLint on the dashboard files), and the tests on Home
+# Assistant itself (tests_ha/) on the oldest supported and the newest tested Home Assistant. The next Home Assistant
+# and ESPHome releases have a workflow of their own (upcoming_releases.yml). Python 3.14: Home Assistant requires it
+# from 2026.3, the oldest Home Assistant release GlucoCraft supports (hacs.json).
 name: Tests
 
 on:
@@ -27,8 +28,13 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
 
-  tests:
+  suite:
     runs-on: "ubuntu-latest"
+    strategy:
+      fail-fast: false
+      matrix:
+        # pytest's marker expressions: every test is in exactly one part (the marker "slow", pytest.ini)
+        part: ["not slow", "slow"]
     steps:
       - uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7.0.1
       - uses: "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0" # v7.1.0
@@ -40,12 +46,16 @@ jobs:
       - run: python -m pip install -r requirements_test.txt
       # tests/test_javascript_lint.py runs ESLint where the command is installed
       - run: npm install --global eslint@9.39.1
-      - name: Tests without the PDF renders
-        if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
-        run: python -m pytest -m "not slow"
-      - name: All tests
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
-        run: python -m pytest
+      - run: python -m pytest -m "${{ matrix.part }}"
+
+  # The result of both parts as the one check "tests", which the branch rules of main require by this name. It runs
+  # also after a failed part: a skipped job would count as passed.
+  tests:
+    runs-on: "ubuntu-latest"
+    needs: suite
+    if: always()
+    steps:
+      - run: test "${{ needs.suite.result }}" = "success"
 
   home-assistant:
     runs-on: "ubuntu-latest"

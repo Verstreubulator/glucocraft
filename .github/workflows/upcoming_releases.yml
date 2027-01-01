@@ -1,0 +1,63 @@
+# GlucoCraft on the next releases of Home Assistant and ESPHome, once a week and when started by hand: a change that
+# breaks it, or that Home Assistant announces as breaking it later, shows here before the release reaches anyone.
+# Separate from tests.yml, and never on a pull request: a failure here says that something ahead needs work, not that
+# the current code is wrong. No version is pinned here (docs/DEVELOPER_GUIDE.md, section 8).
+name: Upcoming releases
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  home-assistant:
+    runs-on: "ubuntu-latest"
+    steps:
+      - uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7.0.1
+      - uses: "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0" # v7.1.0
+        with:
+          python-version: "3.14"
+      # Home Assistant's own test harness brings the Home Assistant of its version. The "b0" lets pip choose its newest
+      # beta, or the newest release when no beta is newer; pip's --pre would take betas of every other package as well.
+      # --ignore-requires-python: without it, pip would quietly install an old Home Assistant once a new one needs a
+      # newer Python than this job has; with it, the job fails.
+      - run: python -m pip install --ignore-requires-python "pytest-homeassistant[bluetooth]>=2026.12.0b0"
+      # The frontend and ReportLab, as Home Assistant itself would install them: within its own version constraints
+      - run: |
+          constraints="$(python -c 'import homeassistant; print(homeassistant.__path__[0])')/package_constraints.txt"
+          python -m pip install -c "$constraints" home-assistant-frontend "$(grep -o '^reportlab==[^ ]*' tests_ha/requirements.txt)"
+      - run: python -m pip list
+      # fails also when Home Assistant reports a use that it will remove (tests_ha/conftest.py)
+      - run: python -m pytest tests_ha
+
+  esphome:
+    runs-on: "ubuntu-latest"
+    defaults:
+      run:
+        working-directory: "esphome"
+    steps:
+      - uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" # v7.0.1
+      - uses: "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0" # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: python -m pip install "esphome>=2026.10.0b0" # the newest beta or release, as above
+      - run: esphome version
+      # every value a placeholder that ESPHome accepts: a random key for each panel, the same text for the rest
+      - name: Made-up secrets
+        run: |
+          key="$(openssl rand -base64 32)"
+          sed -E -e "s|^(\w+_api_key): .*|\1: \"$key\"|" -e 's|: "REPLACE .*|: "placeholder"|' secrets.yaml.example > secrets.yaml
+      # ESPHome's log, with its warnings about options that will be removed, is shown for every file; the validated
+      # configuration only when it is not valid (its errors are in it)
+      - name: Validate every example configuration
+        run: |
+          failed=0
+          for file in glucocraft-*.yaml; do
+            echo "::group::$file"
+            esphome config "$file" > ../validated.txt || { cat ../validated.txt; failed=1; }
+            echo "::endgroup::"
+          done
+          exit $failed

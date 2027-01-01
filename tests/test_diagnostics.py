@@ -101,7 +101,7 @@ def diagnostics(tmp_path, monkeypatch):
         (C.DOMAIN, "storage_problem"): _issue(active=False),
         ("other_integration", f"slow_source_{PRIMARY}"): _issue(),
     }
-    panel = types.SimpleNamespace(model="glucocraft.guition4848s040-480x480", sw_version="0.0.19", name="Panel A")
+    panel = types.SimpleNamespace(model="glucocraft.guition4848s040-480x480", sw_version="0.0.3", name="Panel A")
     monkeypatch.setattr(D, "async_redact_data", _redact)
     monkeypatch.setattr(D, "REDACTED", REDACTED)
     monkeypatch.setattr(D.ir, "async_get", lambda hass: types.SimpleNamespace(issues=issues))
@@ -146,7 +146,7 @@ def test_the_file_has_every_part_and_is_json(diagnostics):
         "enabled": True,
         "address_created": True,
         "webhook_id": REDACTED,
-        "panels": [{"model": "glucocraft.guition4848s040-480x480", "version": "0.0.19"}],
+        "panels": [{"model": "glucocraft.guition4848s040-480x480", "version": "0.0.3"}],
     }
 
 

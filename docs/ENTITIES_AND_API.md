@@ -340,7 +340,7 @@ recorded in history; calculated hourly). Attributes `computed_at`, `consensus` (
 (the ranges in use), each with `week_ends` (26, newest first), `weeks14` (the 14 days ending at each week
 end), `weeks7` (the 7 days ending there) and `compare` (`last_4_weeks`, `weeks_9_13_ago`, `weeks_22_26_ago`); each
 value set has `tir`, `titr`, `below`, `very_low`, `above`, `very_high`, `mean`, `sd`, `cv`, `gmi` (14 days or more with
-≥70% data) with `gmi_mmol_mol`, `gri` (the consensus ranges only, 14 days or more: `weeks14` and `compare`; null in
+≥70% data) with `gmi_mmol_mol`, `gri` (the consensus ranges only, 14 days or more with ≥70% data: `weeks14` and `compare`; null in
 `weeks7`, and in `custom` unless `custom_is_consensus` is true), `min`, `max` (measured values), `active` (sensor active, unrounded), `active_ok`
 (at least 70% sensor active, compared before rounding; the 70% rules read it, never `active` as shown,
 rounded), `hours`; a

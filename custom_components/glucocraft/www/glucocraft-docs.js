@@ -14,7 +14,7 @@
  * Range and in citations, the panel boards in the panel setup. Live values (thresholds, sources, history kept) come
  * from sensor.glucocraft_configuration.
  */
-const GCDOCS_VERSION = "0.0.2";
+const GCDOCS_VERSION = "0.0.3";
 // The language catalogues (glucocraft-i18n.js, served next to this file): every text comes from them, in Home
 // Assistant's language with English as the fallback. The card waits for gcI18nLoad before its first render.
 const GC_I18N_AREAS = ["frontend", "documentation"];
@@ -31,7 +31,7 @@ await GC_SHARED;
 // configuration sensor has no attributes (GlucoCraft reloading); CONS_RANGES: the consensus ranges (mg/dL)
 const { round, MGDL_PER_MMOLL, CONS_MMOLL, esc, ZONE_DEFAULT, gcPalette, applyRegional, dtx,
   gcSpeakText, css: GC_CSS, gcGapThreshold, CONS_RANGES, STALE_DEFAULT_MIN, RETENTION_DAYS, gcFocusKey,
-  gcRefocus } = globalThis.glucocraftShared;
+  gcRefocus, gcNotLoaded } = globalThis.glucocraftShared;
 
 // ------------------------------------------------------------------ references (APA 7th edition)
 // id: [in-text label (APA author-date, without parentheses), reference entry (APA 7, HTML), DOI, PMID, other link].
@@ -72,16 +72,16 @@ const REFS = {
     "and Technology, 17</i>(5), 1226–1242.",
     "10.1177/19322968221085273", "35348391"],
   // two 2025 sections of the same group author: the letters a and b (ordered by title, the section numbers in
-  // numerical order); Section 7 of 2025 is listed in What GlucoCraft Leaves Out
+  // numerical order); both are listed in What GlucoCraft Leaves Out
   ada2025: ["American Diabetes Association Professional Practice Committee, 2025a",
     "American Diabetes Association Professional Practice Committee. (2025a). 6. Glycemic goals and hypoglycemia: " +
     "Standards of Care in Diabetes—2025. <i>Diabetes Care, 48</i>(Suppl. 1), S128–S145.", "10.2337/dc25-S006", "39651981"],
   ada2025b: ["American Diabetes Association Professional Practice Committee, 2025b",
     "American Diabetes Association Professional Practice Committee. (2025b). 7. Diabetes technology: Standards of " +
     "Care in Diabetes—2025. <i>Diabetes Care, 48</i>(Suppl. 1), S146–S166.", "10.2337/dc25-S007", "39651978"],
-  // Section 7 is cited as well (the CSV export, Maintenance), so the 2026 sections of the same group author carry
-  // letters (APA 7, ordered by title, the section numbers in numerical order: "6. Glycemic ..." (a), "7. Diabetes
-  // ..." (b), and Sections 13, 14 and 15 (c, d, e), listed in What GlucoCraft Leaves Out)
+  // the 2026 sections of the same group author carry letters (APA 7, ordered by title, the section numbers in
+  // numerical order: "6. Glycemic ..." (a), "7. Diabetes ..." (b), and Sections 13, 14 and 15 (c, d, e)); all five are
+  // listed in What GlucoCraft Leaves Out
   ada2026: ["American Diabetes Association Professional Practice Committee for Diabetes, 2026a",
     "American Diabetes Association Professional Practice Committee for Diabetes. (2026a). 6. Glycemic goals, " +
     "hypoglycemia, and hyperglycemic crises: Standards of Care in Diabetes—2026. <i>Diabetes Care, 49</i>(Suppl. 1), " +
@@ -100,6 +100,14 @@ const REFS = {
     "American Diabetes Association Professional Practice Committee for Diabetes. (2026e). 15. Management of diabetes " +
     "in pregnancy: Standards of Care in Diabetes—2026. <i>Diabetes Care, 49</i>(Suppl. 1), S321–S338.",
     "10.2337/dc26-S015", "41358885"],
+  // the 2027 edition is the one cited, both sections of the same group author with the letters a and b (as above)
+  ada2027: ["American Diabetes Association Professional Practice Committee for Diabetes, 2027a",
+    "American Diabetes Association Professional Practice Committee for Diabetes. (2027a). 6. Glycemic goals, " +
+    "hypoglycemia, and hyperglycemic crises: Standards of Care in Diabetes—2027. <i>Diabetes Care, 50</i>(Suppl. 1), " +
+    "S144–S171.", "10.2337/dc27-S006", "43183007"],
+  ada2027b: ["American Diabetes Association Professional Practice Committee for Diabetes, 2027b",
+    "American Diabetes Association Professional Practice Committee for Diabetes. (2027b). 7. Diabetes technology: " +
+    "Standards of Care in Diabetes—2027. <i>Diabetes Care, 50</i>(Suppl. 1), S172–S190.", "10.2337/dc27-S007", "43183002"],
   beck2019: ["Beck et al., 2019",
     "Beck, R. W., Bergenstal, R. M., Riddlesworth, T. D., Kollman, C., Li, Z., Brown, A. S., &amp; Close, K. L. (2019). " +
     "Validation of time in range as an outcome measure for diabetes clinical trials. <i>Diabetes Care, 42</i>(3), " +
@@ -225,15 +233,18 @@ const REFS = {
   // without a date by one author, ordered by title; works without a date precede dated works). The web pages carry
   // their retrieval date in the entry; a document with a fixed address (a PDF) carries none.
   // the FreeStyle Libre software manual: 2018, the date the document prints ("Copyright © 2018 Abbott",
-  // "ART39660-001 Rev. A 06/18"); the two undated works of Abbott Diabetes Care are ordered by title
+  // "ART39660-001 Rev. A 06/18")
   abbottSoftware: ["Abbott Diabetes Care, 2018",
     "Abbott Diabetes Care. (2018). <i>FreeStyle Libre software user's manual</i> (Software version 1.0; " +
     "ART39660-001 rev. A).", "", "", "https://freestyleserver.com/Payloads/IFU/2018/ART39660-001_rev-A-Web.pdf"],
-  abbottLlu: ["Abbott Diabetes Care, n.d.-a",
-    "Abbott Diabetes Care. (n.d.-a). <i>Glucose readings</i> [LibreLinkUp article].", "", "",
-    "https://librelinkup.com/articles/glucose-readings/"],
-  abbottHiLo: ["Abbott Diabetes Care, n.d.-b",
-    "Abbott Diabetes Care. (n.d.-b). <i>Understanding HI and LO glucose results on FreeStyle Libre 3</i> [FAQ page]. " +
+  // the LibreLinkUp manual states the measurement range for each group of countries ("©2025 Abbott", "ART53380-001
+  // Rev. A 10/25"); the two works of 2025 are ordered by title
+  abbottLlu: ["Abbott Diabetes Care, 2025a",
+    "Abbott Diabetes Care. (2025a). <i>App user's manual</i> (LibreLinkUp; ART53380-001 rev. A) [User's manual].",
+    "", "",
+    "https://freestyleserver.com/Payloads/IFU/2026/q1/ART53380_001_rev_A_pub/languages/en/x_librelinkup/DOC53380/users_manual.html"],
+  abbottHiLo: ["Abbott Diabetes Care, n.d.",
+    "Abbott Diabetes Care. (n.d.). <i>Understanding HI and LO glucose results on FreeStyle Libre 3</i> [FAQ page]. " +
     "Retrieved November 9, 2026, from", "", "",
     "https://www.freestyle.abbott/en-us/support/faq/system/understanding-hi-and-lo-glucose-results-on-freestyle-libre-3.html"],
   // the FreeStyle Libre 14 day sensor stores a reading every 15 minutes (p. 6; "©2021 Abbott. ADC-10386 v3.0 07/21")
@@ -241,8 +252,8 @@ const REFS = {
     "Abbott Diabetes Care. (2021). <i>Your FreeStyle Libre 14 day system</i> (ADC-10386 v3.0) [In-service guide, US].",
     "", "",
     "https://www.freestyleprovider.abbott/content/dam/adc/freestyleprovider/countries/us-en/4-2-page/documents/In-Service,%20FreeStyle%20Libre%2014%20Day%20System%20with%20App,%20HCP%20Sales%20New.pdf"],
-  abbott2025: ["Abbott Diabetes Care, 2025",
-    "Abbott Diabetes Care. (2025). <i>FreeStyle Libre 3 app user's manual: For use with the FreeStyle Libre 3 sensor and " +
+  abbott2025: ["Abbott Diabetes Care, 2025b",
+    "Abbott Diabetes Care. (2025b). <i>FreeStyle Libre 3 app user's manual: For use with the FreeStyle Libre 3 sensor and " +
     "FreeStyle Libre 3 Plus sensor</i> (ART48742-003 rev. B) [User's manual, US].", "", "",
     "https://freestyleserver.com/Payloads/IFU/2025/q4/ART48742-003_rev-B-pub.pdf"],
   // Dexcom: the three FAQ pages without a date (ordered by title), then the user guide, dated by its back page
@@ -575,7 +586,14 @@ const docsSignature = (language, a) => {
     a.integration_version || null]);
 };
 // the page's style sheet (draw writes it with the page)
+// when a link of Home Assistant was last followed (ms of the page; the browser's Back is none: Home Assistant then puts
+// the page back at the place where it was left)
+let linkFollowed = -Infinity;
+window.addEventListener?.("location-changed", () => { linkFollowed = performance.now(); });
+
 const GCDOCS_STYLE = `<style>
+        /* a target of a link stops below Home Assistant's header, which lies over the page */
+        [id], .sh button { scroll-margin-top: calc(var(--header-height, 56px) + var(--safe-area-inset-top, 0px) + 8px); }
         :host { display: block; }
         ha-card { padding: 8px 16px 14px; color: var(--primary-text-color); font-size: 15px; line-height: 1.5; }
         .bar { display: flex; justify-content: flex-end; gap: 14px; font-size: 14px; }
@@ -663,6 +681,7 @@ class GlucoCraftDocumentation extends HTMLElement {
     this._hass = hass;
     // the first render waits for the language's document
     if (!gcI18nReady(hass)) {
+      gcNotLoaded(this.shadowRoot, GC_I18N_AREAS);
       if (!this._loading) this._loading = gcI18nLoad(hass).then(() => { this._loading = null; this._sig = null; this.hass = this._hass; });
       return;
     }
@@ -677,6 +696,8 @@ class GlucoCraftDocumentation extends HTMLElement {
   // changes only the address: the page follows it, as it follows the address it opens with (_openHash, set by draw)
   connectedCallback() {
     this._onHash ||= () => this._openHash?.(location.hash.slice(1));
+    // Home Assistant keeps a page that was left: a link from another page to a section of it only puts it back
+    if (this._drawnOnce && performance.now() - linkFollowed < 3000) this._openHash?.(location.hash.slice(1), true);
     window.addEventListener("location-changed", this._onHash);
     window.addEventListener("hashchange", this._onHash);
   }
@@ -807,24 +828,43 @@ class GlucoCraftDocumentation extends HTMLElement {
     // reduced-motion setting is on, and the focus moves to the target (WCAG 2.4.3), so that the keyboard and the
     // screen reader continue from there: a section's heading button, an anchor or a reference entry.
     const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? "auto" : "smooth";
-    const arrive = (el, block = "start") => {
+    const arrive = (el, block = "start", how = behavior) => {
       if (!el?.scrollIntoView) return;
       if (!el.matches("button, a[href]")) el.setAttribute("tabindex", "-1");
-      el.scrollIntoView({ behavior, block });
+      el.scrollIntoView({ behavior: how, block });
       el.focus({ preventScroll: true });
     };
-    const goSec = (id) => { show(id, true); arrive(root.querySelector(`.sh button[data-sec="${id}"]`)); };
+    const secHead = (id) => root.querySelector(`.sh button[data-sec="${id}"]`);
+    const goSec = (id) => { show(id, true); arrive(secHead(id)); };
+    // The page was opened at a section (from another page, or by its address): Home Assistant scrolls a page that it
+    // opens to the top a moment later, so the target is put in its place at once, and again when the page has moved,
+    // for 2 seconds or until the user scrolls, points or presses a key.
+    const arriveAndStay = (el) => {
+      if (!el?.scrollIntoView) return;
+      const place = () => el.getBoundingClientRect?.().top ?? 0, end = performance.now() + 2000, stop = new AbortController();
+      ["wheel", "touchstart", "pointerdown", "keydown"].forEach((type) => window.addEventListener(type, () => stop.abort(),
+        { capture: true, passive: true, signal: stop.signal }));
+      arrive(el, "start", "auto");
+      let at = place();
+      const check = () => {
+        if (stop.signal.aborted) return;
+        if (performance.now() > end || this.isConnected === false) { stop.abort(); return; }
+        if (Math.abs(place() - at) > 2) { el.scrollIntoView({ behavior: "auto", block: "start" }); at = place(); }
+        setTimeout(check, 50);
+      };
+      setTimeout(check, 50);
+    };
     root.querySelectorAll("a.sec").forEach((a) => (a.onclick = (e) => { e.preventDefault(); goSec(a.dataset.sec); }));
     // a later address with a section or an anchor (a link elsewhere on the page) opens it the same way
-    this._openHash = (h) => {
+    this._openHash = (h, opened = false) => {
       const sec = ANCHORS[h] || (SECTIONS.some(([id]) => id === h) ? h : "");
       if (!sec) return;
       show(sec, true);
-      if (ANCHORS[h] && root.getElementById(h)) arrive(root.getElementById(h)); else goSec(sec);
+      (opened ? arriveAndStay : arrive)((ANCHORS[h] && root.getElementById(h)) || secHead(sec));
     };
     // (an anchor that is not on the page opens its section). After a short wait, so that the browser has laid out the
     // sections just drawn and the dashboard around the page before the scroll; a scroll at once can stop short.
-    if (toSec) setTimeout(() => { show(toSec, true); if (inner && root.getElementById(inner)) arrive(root.getElementById(inner)); else goSec(toSec); }, 50);
+    if (toSec) setTimeout(() => this._openHash(inner || toSec, true), 50);
     root.getElementById("all").onclick = () => SECTIONS.forEach(([id]) => show(id, true));
     root.getElementById("none").onclick = () => SECTIONS.forEach(([id]) => show(id, false));
     root.querySelectorAll("a.cite").forEach((a) => (a.onclick = (e) => {

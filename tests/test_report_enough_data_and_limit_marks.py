@@ -77,7 +77,7 @@ def with_page_keys(d: dict, days: int, unit: str = "mg/dL") -> dict:
             "unit": unit,
             "thresholds": report_threshold_texts(unit),
             **rg.as_dict(),
-            "integration_version": "0.0.46",
+            "integration_version": "0.0.8",
             "ifcc": {"factor": 10.929, "offset": 2.15},
             "license": RS.license_texts(),
             "lab_limits": {"percent": [3.0, 20.0], "mmol_mol": [9.0, 195.0]},
@@ -284,6 +284,28 @@ def test_weeks_without_enough_data_keep_their_sensor_active():
         ("2026-10-18", 100.0, True, 100.0),
         ("2026-10-25", 42.9, False, None),
     ]
+
+
+def test_no_week_with_enough_data_has_no_weekly_charts_in_the_pdf():
+    # four days of readings (4 / 7 = 57.1% of the last week): the table states it; no chart, so no chart title either
+    def texts(first_day):
+        rd = readings(local(2026, 10, first_day), local(2026, 10, 22))
+        rp = P.Report(with_page_keys(R.build_report(rd, 300, LA, 90, False, [], now=NOW), 90), True)
+        rp.new_page()
+        rp.outline = lambda *a: None  # the bookmarks need the headings before this section
+        top, drawn = rp.y, []
+        rp.text = lambda x, y, s, *a, **k: drawn.append(s)
+        rp.weekly_trend()
+        for page in rp.pages:
+            for fn in page:
+                fn()
+        return drawn, top - rp.y
+
+    titles = {i18n.t("report.weekly.chart.tir"), i18n.t("report.weekly.chart.cv")}
+    (short, short_h), (long, long_h) = texts(18), texts(1)
+    assert titles <= set(long) and not titles & set(short)
+    assert "57.1%" in short and "-" in short
+    assert long_h - short_h == pytest.approx(16 + 70 + 16)  # the charts' area is not left blank
 
 
 def test_one_sensor_active_everywhere_and_the_report_keys_that_are_shown():

@@ -496,6 +496,17 @@ def test_a_limit_reading_takes_glucocrafts_zone_color(path):
     assert "gcu::set_zone_colors(x.c_str())" in colors and "- script.execute: redraw_bands" in colors
 
 
+# ------------------------------------------------------------------------------------------------ Opaque fills
+def test_an_opaque_fill_never_goes_to_the_graphics_unit_of_the_p4():
+    """LVGL gives a fill with an opacity above LV_OPA_MAX to the ESP32-P4's graphics unit, which refuses a canvas whose
+    size in bytes is not a multiple of 64 and then draws nothing. The helper therefore stays at LV_OPA_MAX, which the
+    software drawing covers fully; the P4's canvases have such sizes, so its grid lines depend on it."""
+    fill = block(read(COMPAT_H), "inline void lvc_fill_rect(", "\n}\n")
+    assert "dsc.bg_opa = opa < LV_OPA_MAX ? opa : (lv_opa_t) LV_OPA_MAX;" in fill and fill.count("bg_opa") == 1
+    for path in PANELS.glob("glucocraft*.yaml"):  # every fill of a canvas goes through the helper
+        assert not re.search(r"\blv_draw_(rect|fill)\(", read(path)), path.name
+
+
 # ------------------------------------------------------------------------------------------------ Outline text
 def test_outline_edge_is_one_pixel_in_the_opposite_lightness():
     """The canvas text and the labels take the same edge: one pixel left, right, up and down, in black around a light
@@ -1426,7 +1437,7 @@ def test_graphs_draw_on_one_layer_without_per_pixel_invalidation(path):
     assert "lv_canvas_set_px" not in text
     # a batch ends with lvc_end(), or with lvc_end_shapes() and, after the data, lvc_texts() (the labels over the data)
     assert text.count("lvc_begin(") == text.count("lvc_end(") + text.count("lvc_end_shapes(") >= 8
-    assert text.count("lvc_end_shapes(") == 7 and text.count("lvc_texts(") == 8  # 6 hours + the 6 periods
+    assert text.count("lvc_end_shapes(") == 7 and text.count("lvc_texts(") == 7  # 6 hours + the 6 periods
     period = block(text, "  - id: draw_period_graphs\n", "\n  - id: ")
     assert "count: 6" in period and "if (iteration == 5)" in period and "- delay: 50ms" in period
     hourly = block(text, "  - id: backfill_hourly\n", "\n  - id: ")
@@ -1457,13 +1468,21 @@ def test_compat_draws_the_texts_after_the_shapes():
 
 def test_p4_resets_its_wifi_chip_before_every_restart():
     """The Waveshare P4 7B holds its ESP32-C6 in reset (GPIO54 low, the esp32_hosted reset
-    pin, active high) for 20 ms before every restart, so that the C6 starts afresh with the ESP32-P4; only the P4."""
+    pin) for 20 ms before every restart, so that the C6 starts afresh with the ESP32-P4; only the P4. It is the last
+    step of a restart: a shutdown handler registered before Wi-Fi starts runs after Wi-Fi was stopped (ESP-IDF runs the
+    handlers in the reverse order). In esphome's on_shutdown it came first, and ESPHome's Wi-Fi then asked the C6 in
+    reset to leave the network, which ended every restart with an abort in the crash log. The option
+    active_high, which ESPHome ignores from 2026.11 and later removes, is not set."""
     p4 = read(LANDSCAPE["waveshare-p4-7b"])
-    shutdown = block(p4, "  on_shutdown:\n", "  on_boot:\n")
-    assert "gpio_set_level(GPIO_NUM_54, 0);" in shutdown and "delay(20);" in shutdown
-    assert re.search(r"esp32_hosted:\n(?:  .*\n)*  reset_pin: GPIO54\n(?:  .*\n)*  active_high: true", p4)
+    boot = block(p4, "  on_boot:\n", "    - priority: 600\n")
+    assert boot.startswith("  on_boot:\n    - priority: 900 ")  # Wi-Fi starts at 250
+    handler = block(boot, "esp_register_shutdown_handler([]() {", "});")
+    assert "gpio_set_level(GPIO_NUM_54, 0);" in handler and "delay(20);" in handler
+    assert p4.count("GPIO_NUM_54, 0)") == 1 and "  on_shutdown:" not in p4
+    assert re.search(r"esp32_hosted:\n(?:  .*\n)*  reset_pin: GPIO54\n", p4)
+    assert "active_high" not in p4
     for other in (SQUARE, *[v for k, v in LANDSCAPE.items() if k != "waveshare-p4-7b"]):
-        assert "on_shutdown:" not in read(other), other.name
+        assert "on_shutdown:" not in read(other) and "shutdown_handler" not in read(other), other.name
 
 
 def test_every_graph_line_has_the_black_underlay_and_the_labels_last():
@@ -1478,7 +1497,10 @@ def test_every_graph_line_has_the_black_underlay_and_the_labels_last():
     assert "const int lw = underlay ? 4 : 2, dot = underlay ? 5 : 3;" in weekly
     assert text.index("The weekly line(s) after the grid") > text.index("Vertical grid lines and X-axis week labels")
     card = read(REPO / "custom_components" / "glucocraft" / "www" / "glucocraft-display-card.js")
-    assert card.count('stroke="#000000" stroke-width="4"') == 3  # the 6-hour line, the mean line, the weekly lines
+    assert card.count('stroke="#000000" stroke-width="4"') == 1  # the weekly lines
+    assert card.count("gcLine(points, gaps, runs)") == 2  # the 6-hour line and the mean line
+    shared = read(REPO / "custom_components" / "glucocraft" / "www" / "glucocraft-shared.js")
+    assert 'layer("#000000", 4, 3,' in block(shared, "  const gcLine = ", "\n  };\n")
     assert "return this._textsLast(out + weekly)" in card
 
 
@@ -2321,7 +2343,8 @@ def _tail(runs: list[tuple[int, int, int]] | None) -> bytes:
 
 def _find_limit_runs(data: bytes) -> list[tuple[int, int, int]] | None:
     """glucocraft_panel_binary.h gc_find_limit_runs, transcribed: the block's count is at its start, so it is found
-    from the end, the first count c whose 2 bytes stand 9 x c bytes before the name and hold c, every stretch valid."""
+    from the end, the largest count c whose 2 bytes stand 9 x c bytes before the name and hold c, every stretch valid
+    (in a long block a smaller one can match as well)."""
     gcl2, gcm1 = 14 * 4 + 4, 14 * 4 + 4
     if len(data) < 40 + 6 + gcm1 + gcl2 or data[-4:] != b"GCL2" or data[-gcl2 - 4 : -gcl2] != b"GCM1":
         return None
@@ -2329,15 +2352,16 @@ def _find_limit_runs(data: bytes) -> list[tuple[int, int, int]] | None:
     if data[name : name + 4] != b"GCR1":
         return None
     room = name - 40
+    found = None
     c = 0
     while c <= 0xFFFF and c * 9 + 2 <= room:
         p = name - c * 9 - 2
         if struct.unpack_from("<H", data, p)[0] == c:
             runs = [struct.unpack_from("<IIB", data, p + 2 + i * 9) for i in range(c)]
             if all(k in (1, 2) and s <= e and s > 1600000000 for s, e, k in runs):
-                return runs
+                found = runs
         c += 1
-    return None
+    return found
 
 
 def test_the_limit_stretches_are_read_from_the_end_and_an_old_file_still_loads():
@@ -2351,13 +2375,14 @@ def test_the_limit_stretches_are_read_from_the_end_and_an_old_file_still_loads()
         "const uint8_t* name = gcm_end - GCM1_SIZE - 4;",
         "for (size_t c = 0; c <= 0xFFFF && c * GCR1_RUN_SIZE + 2 <= room; c++) {",
         "ok = (r.kind == 1 || r.kind == 2) && r.start <= r.end && r.start > 1600000000u;",
+        "found = true;   // a larger count can still match",
     ):
         assert part in fn, part
     assert "gc_find_limit_runs(data, size, &backfill::runs_off, &backfill::runs_n);" in body
     # the GCM1 and GCL2 readers find their blocks from the end, whatever stands before them
     assert 'if (memcmp(end - 4, "GCM1", 4) != 0) return false;' in body
     rng = random.Random(233)
-    for count in (0, 1, 2, 5, 31, 300):
+    for count in (0, 1, 2, 5, 31, 300, 700):
         runs = []
         t = 1_760_000_000
         for _ in range(count):
@@ -2375,17 +2400,21 @@ def test_limit_stretches_are_marked_at_the_graphs_edge(path):
     """A stretch of limit readings has no value: the line breaks across it and it is marked at the bottom (LO) or top
     (HI) edge in the very-low / very-high range color, with no text, on the 6-hour graph (the
     files' stretches and the live one) and on the six period graphs (the full file's); after the line, before the
-    labels."""
+    labels. tests/test_panel_limit_runs.py draws them."""
     text = read(path)
     six = block(text, "  - id: draw_glucose_graph\n", "\n  - id: ")
-    assert "n_runs = gc_limit_runs(window_start, now_ts, runs, 48, true," in six
+    assert (
+        "gc_draw_limit_marks(canvas_obj, window_start, window_seconds, canvas_width, canvas_height, true, live_run);"
+        in six
+    )
     assert "live.start = since > 1600000000.0 ? (uint32_t) since : own;" in six
-    assert "if (gc_crosses_run(runs, n_runs, points[i].ts, points[i + 1].ts)) continue;" in six
-    assert six.count("draw_marks();") == 2  # with and without a line
+    assert "if (gc_crosses_run(points[i].ts, points[i + 1].ts, true, live_run)) continue;" in six
+    assert six.count("draw_marks();") == 1
     assert six.index("draw_marks();   // the limit stretches' marks at the edge") < six.rindex("lvc_texts(canvas_obj);")
     period = block(text, "  - id: draw_period_graphs\n", "\n  - id: ")
-    assert "n_runs = now_ts > 0 ? gc_limit_runs(win_start, now_ts, runs, 96, false, nullptr) : 0;" in period
-    assert "if (gc_crosses_run(runs, n_runs, slot_t(i), slot_t(j + 1) - 1)) continue;" in period
+    assert "if (now_ts > 0) gc_draw_limit_marks(cv, win_start, win_s, CW, CH, false, nullptr);" in period
+    load = block(read(BINARY_H), "int backfill_load_period(", "\n}\n")  # the mean line's joins
+    assert "|| gc_crosses_run(prev_ts, ts, false, nullptr)))\n            join_out[prev_slot] = 0;" in load
     assert period.count("marks(cv);   // the limit stretches' marks at the edge") == 6
     marks = block(read(BINARY_H), "static void gc_draw_limit_marks(", "\n}\n")
     # in the very-low / very-high range color (the value's colors at LO / HI, and the colors of the very-low and

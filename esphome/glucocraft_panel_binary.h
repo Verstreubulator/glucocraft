@@ -410,12 +410,16 @@ static bool gc_read_extremes(const uint8_t* data, size_t size, float* mins, floa
 // top (HI) edge. Version skew: a file without the block has no stretches (no marks), and a firmware that does not
 // know it still finds GCM1 and GCL2 by their names from the end.
 //   uint16 count
-//   count x (uint32 start, uint32 end, uint8 kind)  epoch seconds of the stretch's first and last reading; 1 LO, 2 HI
+//   count x (uint32 start, uint32 end, uint8 kind)  epoch seconds: the stretch's first reading and the end of the time
+//                                                    of its last one (the next reading's time, when no gap follows);
+//                                                    1 LO, 2 HI
 //   "GCR1"                                           the block's last 4 bytes
-// The count is at the block's start, so it is found from the end: the first count c whose 2 bytes stand 9 x c bytes
-// before the name and hold c, with every stretch valid (a kind of 1 or 2, a start not after its end, real times). A
-// smaller c than the real count cannot match: its 2 bytes would be a stretch's last byte of the end and its kind, at
-// least 256. Returns false when the file has no block; *off (the first stretch, from data) and *count are then 0.
+// The count is at the block's start, so it is found from the end: a count c whose 2 bytes stand 9 x c bytes before the
+// name and hold c, with every stretch valid (a kind of 1 or 2, a start not after its end, real times). The largest such
+// c is the block's: in a block of more than about 360 stretches a smaller c can match as well (its 2 bytes are then the
+// last byte of a stretch's end and its kind, 0x016B = 363 for example), while a larger one would need the parts in
+// front of the block to hold valid stretches. Returns false when the file has no block; *off (the first stretch, from
+// data) and *count are then 0.
 static constexpr size_t GCR1_RUN_SIZE = 9;
 struct GcLimitRun {
     uint32_t start;
@@ -438,6 +442,7 @@ static bool gc_find_limit_runs(const uint8_t* data, size_t size, size_t* off, ui
     const uint8_t* name = gcm_end - GCM1_SIZE - 4;          // where "GCR1" starts
     if (memcmp(name, "GCR1", 4) != 0) return false;
     const size_t room = (size_t) (name - data) - sizeof(GLU2Header);   // the block lies after the header
+    bool found = false;
     for (size_t c = 0; c <= 0xFFFF && c * GCR1_RUN_SIZE + 2 <= room; c++) {
         const uint8_t* p = name - c * GCR1_RUN_SIZE - 2;
         uint16_t n;
@@ -451,9 +456,9 @@ static bool gc_find_limit_runs(const uint8_t* data, size_t size, size_t* off, ui
         if (!ok) continue;
         *off = (size_t) (p + 2 - data);
         *count = (uint16_t) c;
-        return true;
+        found = true;   // a larger count can still match
     }
-    return false;
+    return found;
 }
 
 bool parse_binary(const uint8_t* data, size_t size) {
@@ -655,7 +660,9 @@ bool backfill_start_download(bool with_delta) {
 // full binary, computed by GlucoCraft (time-weighted, on its ranges, gaps excluded).
 // Own task/buffer/state so it never collides with a full download or a history merge.
 // ----------------------------------------------------------------------------
-#define GC_DELTA_RUNS_MAX 32   // the stretches of limit readings kept from the 5-minute file (it covers 2 hours)
+// the stretches of limit readings kept from the 5-minute file: it covers 2 hours, at most 60 stretches with 1-minute
+// readings (a measured reading lies between two of them)
+#define GC_DELTA_RUNS_MAX 64
 namespace backfill {
     static volatile int ds_state = DL_IDLE;
     static uint8_t* ds_buf = nullptr;
@@ -1010,6 +1017,69 @@ int backfill_load_delta(int* val_array, uint32_t* ts_array, int current_count, i
 }
 
 // ============================================================================
+// THE LIMIT STRETCHES OF A TIME WINDOW
+// ============================================================================
+/**
+ * The stretches of limit readings that overlap the window [from, to] (epoch seconds), one at a time and in the order of
+ * their starts: the full file's, with recent also the 5-minute file's, and live (nullptr = none: the stretch of the
+ * current limit readings, from GlucoCraft's limit_since to now). They are read where they are, never copied to a list,
+ * so that a graph has every one of them however many there are. The same stretch can come from more than one source.
+ */
+class GcLimitRuns {
+ public:
+    GcLimitRuns(uint32_t from, uint32_t to, bool recent, const GcLimitRun* live)
+        : from_(from), to_(to), delta_n_(recent ? backfill::delta_runs_n : 0), live_(live) {
+        if (backfill::binary_buf && backfill::data_loaded &&
+            backfill::runs_off + (size_t) backfill::runs_n * GCR1_RUN_SIZE <= backfill::binary_size)
+            file_n_ = backfill::runs_n;
+        // the file's stretches are sorted and do not overlap: binary search for the first one that ends in the window
+        int hi = file_n_;
+        while (file_i_ < hi) {
+            const int mid = file_i_ + (hi - file_i_) / 2;
+            if (file_run(mid).end < from) file_i_ = mid + 1; else hi = mid;
+        }
+    }
+    /** The next stretch; false after the last one. */
+    bool next(GcLimitRun* out) {
+        for (;;) {
+            GcLimitRun best{0, 0, 0};
+            int source = 0;
+            auto offer = [&](const GcLimitRun& r, int which) {
+                if (source == 0 || r.start < best.start) { best = r; source = which; }
+            };
+            if (file_i_ < file_n_) offer(file_run(file_i_), 1);
+            if (delta_i_ < delta_n_) offer(backfill::delta_runs[delta_i_], 2);
+            if (live_ != nullptr) offer(*live_, 3);
+            if (source == 0 || best.start > to_) return false;
+            if (source == 1) file_i_++;
+            else if (source == 2) delta_i_++;
+            else live_ = nullptr;
+            if (best.end < from_) continue;
+            *out = best;
+            return true;
+        }
+    }
+
+ private:
+    static GcLimitRun file_run(int i) {
+        return gc_limit_run_at(backfill::binary_buf + backfill::runs_off + (size_t) i * GCR1_RUN_SIZE);
+    }
+    uint32_t from_, to_;
+    int file_i_ = 0, file_n_ = 0, delta_i_ = 0, delta_n_;
+    const GcLimitRun* live_;
+};
+/**
+ * True when a limit stretch lies between the measured readings at the times a and b: a graph's line breaks there. A
+ * stretch lasts until the next reading, so one that ends at a lies before a, not between the two.
+ */
+static bool gc_crosses_run(uint32_t a, uint32_t b, bool recent, const GcLimitRun* live) {
+    GcLimitRuns runs(a, b, recent, live);
+    GcLimitRun r;
+    while (runs.next(&r)) if (r.start < b && r.end > a) return true;
+    return false;
+}
+
+// ============================================================================
 // DOWNSAMPLED PERIOD LOADING (for multi-period graph display)
 // Reads from PSRAM buffer, averages readings into canvas-width slots
 // ============================================================================
@@ -1022,9 +1092,10 @@ int backfill_load_delta(int* val_array, uint32_t* ts_array, int current_count, i
  * @param val_array    Output: int[canvas_width] averaged values (0 = no data in slot)
  * @param canvas_width Number of output points (the canvas pixel width: 340 on the square panel, the layout's own width on the others)
  * @param period_hours Time window in hours (24, 168, 336, 720, 2160, 4320)
- * @param join_out     Output (optional): 1 = the average line joins this slot to the next slot with data, 0 = a gap
- *                     lies between them (GlucoCraft's gap rule, gc_units.h: an interval longer than
- *                     max(15 min, 3 x the reading interval around it))
+ * @param join_out     Output (optional): 1 = the average line joins this slot to the next slot with data, 0 = between
+ *                     the last reading of this slot and the first of the next one lies a gap (GlucoCraft's gap rule,
+ *                     gc_units.h: an interval longer than max(15 min, 3 x the reading interval around it)) or a
+ *                     stretch of limit readings, which have no value; as on the display card
  * @return             Number of valid (non-zero) output points
  */
 int backfill_load_period(int* val_array, int canvas_width,
@@ -1083,7 +1154,8 @@ int backfill_load_period(int* val_array, int canvas_width,
     const GLU2Reading* all = (const GLU2Reading*)(backfill::binary_buf + backfill::header.readings_offset);
     auto ts_at = [all](int k) -> uint32_t { return all[k].timestamp; };
     const int n_all = (int) total_readings;
-    int prev_slot = -1;   // the slot of the previous reading in the window
+    int prev_slot = -1;   // the slot of the previous reading in the window, and its time
+    uint32_t prev_ts = 0;
 
     for (uint32_t i = 0; i < readings_to_scan; i++) {
         uint32_t ts = readings[i].timestamp;
@@ -1099,11 +1171,13 @@ int backfill_load_period(int* val_array, int canvas_width,
         if (slot < 0) slot = 0;
         if (slot >= canvas_width) slot = canvas_width - 1;
 
-        // a gap between the previous reading and this one, across slots: the line does not join the two slots (a
-        // gap inside one slot is not visible at this width; the slot's minimum-to-maximum bar covers it)
-        if (join_out && prev_slot >= 0 && slot != prev_slot && gcu::is_gap(ts_at, n_all, (int)(start_reading + i)))
+        // a gap or a limit stretch between the previous reading and this one, across slots: the line does not join the
+        // two slots (inside one slot neither is visible at this width; the slot's minimum-to-maximum bar covers it)
+        if (join_out && prev_slot >= 0 && slot != prev_slot &&
+            (gcu::is_gap(ts_at, n_all, (int)(start_reading + i)) || gc_crosses_run(prev_ts, ts, false, nullptr)))
             join_out[prev_slot] = 0;
         prev_slot = slot;
+        prev_ts = ts;
 
         int iv = (int)v;
         slot_sum[slot] += iv;
@@ -1237,50 +1311,10 @@ uint32_t get_trend_start_ts(int w) { return (w < backfill::trend_count) ? backfi
 // A stretch of readings at the sensor's limit (LO / HI) has no value: the graph line breaks there, and instead of a
 // point a run of small marks along the very bottom (LO) or the very top (HI) of the graph area marks it, in the
 // very-low / very-high range color (GlucoCraft's zone colors, the colors of the value), over a black strip so that it
-// shows on every band, with the letters LO / HI once per stretch, as the graph's other labels. Never a number and
-// never at a value; the warning line under the title stays. The display card draws the same marks at the same sizes
-// (glucocraft-shared.js gcLimitMarks); the CGM Report draws them in its daily profiles. A stretch differs from a gap
-// (no data): a gap has no marks.
+// shows on every band. No letters, never a number and never at a value. The display card draws the same marks at the
+// same sizes (glucocraft-shared.js gcLimitMarks); the CGM Report draws them in its daily profiles. A stretch differs
+// from a gap (no data): a gap has no marks.
 // ============================================================================
-/**
- * The stretches that overlap the window [from, to] (epoch seconds): the full file's, with recent also the 5-minute
- * file's, and live (nullptr = none: the stretch of the current limit readings, from GlucoCraft's limit_since to now);
- * sorted by their start, and the copies of one stretch (the same kind, overlapping) joined into one. Returns how many
- * were written to out (at most max: the newest are kept).
- */
-int gc_limit_runs(uint32_t from, uint32_t to, GcLimitRun* out, int max, bool recent, const GcLimitRun* live) {
-    int n = 0;
-    auto add = [&](const GcLimitRun& r) {
-        if (r.end < from || r.start > to || max <= 0) return;
-        if (n < max) { out[n++] = r; return; }
-        int oldest = 0;
-        for (int i = 1; i < n; i++) if (out[i].start < out[oldest].start) oldest = i;
-        if (r.start > out[oldest].start) out[oldest] = r;
-    };
-    if (backfill::binary_buf && backfill::data_loaded && backfill::runs_n > 0 &&
-        backfill::runs_off + (size_t) backfill::runs_n * GCR1_RUN_SIZE <= backfill::binary_size) {
-        for (int i = 0; i < backfill::runs_n; i++)
-            add(gc_limit_run_at(backfill::binary_buf + backfill::runs_off + i * GCR1_RUN_SIZE));
-    }
-    if (recent) for (int i = 0; i < backfill::delta_runs_n; i++) add(backfill::delta_runs[i]);
-    if (live != nullptr) add(*live);
-    for (int i = 1; i < n; i++) {   // insertion sort by the start
-        const GcLimitRun v = out[i];
-        int j = i - 1;
-        while (j >= 0 && out[j].start > v.start) { out[j + 1] = out[j]; j--; }
-        out[j + 1] = v;
-    }
-    int m = 0;
-    for (int i = 0; i < n; i++) {
-        if (m > 0 && out[m - 1].kind == out[i].kind && out[i].start <= out[m - 1].end) {
-            if (out[i].end > out[m - 1].end) out[m - 1].end = out[i].end;
-        } else {
-            out[m++] = out[i];
-        }
-    }
-    return m;
-}
-
 // a text's box on a graph as the graphs draw it: from x, or right-aligned in [x, x + w]
 struct GcBox { int32_t x0, y0, x1, y1; };
 static GcBox gc_text_box(int32_t x, int32_t y, int32_t w, const char* text, const lv_font_t* font, bool right) {
@@ -1289,17 +1323,11 @@ static GcBox gc_text_box(int32_t x, int32_t y, int32_t w, const char* text, cons
     const int32_t x0 = right ? x + w - s.x : x;
     return GcBox{x0, y, x0 + s.x, y + s.y};
 }
-// true when a limit stretch lies between the times a and b (the graph line between two readings breaks there)
-static bool gc_crosses_run(const GcLimitRun* runs, int n, uint32_t a, uint32_t b) {
-    for (int i = 0; i < n; i++)
-        if (runs[i].start <= b && runs[i].end >= a) return true;
-    return false;
-}
-// the column of a time on a graph cw px wide showing win_s seconds from win_start
+// the column of a time on a graph cw px wide showing win_s seconds from win_start (cw at the window's end)
 static int32_t gc_time_x(uint32_t ts, uint32_t win_start, uint32_t win_s, int32_t cw) {
     if (ts <= win_start || win_s == 0) return 0;
     const int64_t x = ((int64_t) (ts - win_start) * cw) / win_s;
-    return x >= cw ? cw - 1 : (int32_t) x;
+    return x > cw ? cw : (int32_t) x;
 }
 // The sizes of the marks, the same on every panel and on the display card (glucocraft-shared.js LIMIT_MARK): a black
 // strip 8 px tall at the edge, marks 2 px wide and 6 px tall every 4 px on it (1 px of black around them), stretches
@@ -1307,45 +1335,59 @@ static int32_t gc_time_x(uint32_t ts, uint32_t win_start, uint32_t win_s, int32_
 // reading while it lasts, and the edge (bottom: below the sensor's range, top: above it) and the color tell the side.
 static constexpr int32_t GC_MARK_STRIP = 8, GC_MARK_H = 6, GC_MARK_W = 2, GC_MARK_STEP = 4, GC_MARK_MERGE = 3;
 /**
- * The marks of the stretches on a graph (cw x ch px; the window win_s seconds from win_start; runs sorted by their
- * start, as gc_limit_runs gives them): after its data, as direct pixels (lvgl_compat.h), so over the line and under
- * the graph's labels, which the caller draws after them (lvc_texts).
+ * A point of a graph's line that is joined to neither neighbor (a gap or a limit stretch on both sides), as the display
+ * card draws it: a white dot 4 px wide on a black one of 6 px (underlay), at the place of the line's 2 x 2 pixels.
  */
-static void gc_draw_limit_marks(lv_obj_t* cv, const GcLimitRun* runs, int n, uint32_t win_start, uint32_t win_s,
-                                int32_t cw, int32_t ch) {
-    if (n <= 0) return;
-    // the stretches in pixels: [x0, x1] and the kind (1 LO, 2 HI); one of a kind closer than 3 px to the one before
-    // it is joined to it
-    static int32_t sx0[96], sx1[96];
-    static uint8_t sk[96];
-    int m = 0;
-    for (int i = 0; i < n && m < 96; i++) {
-        const uint8_t k = runs[i].kind == 2 ? 2 : 1;
-        int32_t x0 = gc_time_x(runs[i].start, win_start, win_s, cw);
-        if (x0 > cw - GC_MARK_W) x0 = cw - GC_MARK_W;
-        if (x0 < 0) x0 = 0;
-        const int32_t x1 = gc_time_x(runs[i].end, win_start, win_s, cw);
-        int last = -1;
-        for (int j = m - 1; j >= 0; j--) if (sk[j] == k) { last = j; break; }
-        if (last >= 0 && x0 - sx1[last] < GC_MARK_MERGE) {
-            if (x1 > sx1[last]) sx1[last] = x1;
-        } else {
-            sx0[m] = x0;
-            sx1[m] = x1 > x0 + GC_MARK_W ? x1 : x0 + GC_MARK_W;
-            sk[m++] = k;
-        }
+static void gc_draw_point(lv_obj_t* cv, int32_t x, int32_t y, bool underlay) {
+    const lv_color_t color = lv_color_hex(underlay ? 0x000000 : 0xFFFFFF);
+    const int32_t half = underlay ? 3 : 2;
+    for (int32_t dx = 1 - half; dx <= half; dx++) {
+        const int32_t corner = dx == 1 - half || dx == half ? 1 : 0;
+        lvc_vline(cv, x + dx, y + 1 - half + corner, y + half - corner, color);
     }
+}
+
+/**
+ * The marks of the limit stretches on a graph (cw x ch px; the window win_s seconds from win_start; recent and live:
+ * GcLimitRuns): after its data, as direct pixels (lvgl_compat.h), so over the line and under the graph's labels, which
+ * the caller draws after them (lvc_texts). The stretches are joined in pixels as they come, one open stretch per kind,
+ * so every stretch of the window has its marks.
+ */
+static void gc_draw_limit_marks(lv_obj_t* cv, uint32_t win_start, uint32_t win_s, int32_t cw, int32_t ch, bool recent,
+                                const GcLimitRun* live) {
     const lv_color_t black = lv_color_hex(0x000000);
-    const lv_color_t color[3] = {black, lv_color_hex(gcu::zone_color(gcu::Z_VERY_LOW)),
-                                 lv_color_hex(gcu::zone_color(gcu::Z_VERY_HIGH))};
-    for (int i = 0; i < m; i++) {
-        const bool low = sk[i] == 1;
+    // the open stretch of each kind (0 LO, 1 HI) in pixels, [x0, x1]; x0 < 0: none
+    struct { int32_t x0, x1; } open[2] = {{-1, 0}, {-1, 0}};
+    auto draw = [&](int k) {
+        if (open[k].x0 < 0) return;
+        const bool low = k == 0;
+        const lv_color_t color =
+            lv_color_hex(low ? gcu::zone_color(gcu::Z_VERY_LOW) : gcu::zone_color(gcu::Z_VERY_HIGH));
         const int32_t strip_y = low ? ch - GC_MARK_STRIP : 0;
         const int32_t mark_y = low ? ch - 1 - GC_MARK_H : 1;
-        const int32_t a = sx0[i] - 1 > 0 ? sx0[i] - 1 : 0, b = sx1[i] + 1 < cw ? sx1[i] + 1 : cw;
+        const int32_t a = open[k].x0 - 1 > 0 ? open[k].x0 - 1 : 0, b = open[k].x1 + 1 < cw ? open[k].x1 + 1 : cw;
         for (int32_t x = a; x < b; x++) lvc_vline(cv, x, strip_y, strip_y + GC_MARK_STRIP - 1, black);
-        for (int32_t x = sx0[i]; x + GC_MARK_W <= sx1[i]; x += GC_MARK_STEP)
-            for (int32_t dx = 0; dx < GC_MARK_W; dx++) lvc_vline(cv, x + dx, mark_y, mark_y + GC_MARK_H - 1, color[sk[i]]);
+        for (int32_t x = open[k].x0; x + GC_MARK_W <= open[k].x1; x += GC_MARK_STEP)
+            for (int32_t dx = 0; dx < GC_MARK_W; dx++) lvc_vline(cv, x + dx, mark_y, mark_y + GC_MARK_H - 1, color);
+    };
+    GcLimitRuns runs(win_start, win_start + win_s, recent, live);
+    GcLimitRun r;
+    bool any = false;
+    while (runs.next(&r)) {
+        const int k = r.kind == 2 ? 1 : 0;
+        int32_t x0 = gc_time_x(r.start, win_start, win_s, cw);
+        if (x0 > cw - GC_MARK_W) x0 = cw - GC_MARK_W;
+        const int32_t x1 = gc_time_x(r.end, win_start, win_s, cw);
+        any = true;
+        if (open[k].x0 >= 0 && x0 - open[k].x1 < GC_MARK_MERGE) {   // closer than 3 px: one stretch
+            if (x1 > open[k].x1) open[k].x1 = x1;
+            continue;
+        }
+        draw(k);
+        open[k].x0 = x0;
+        open[k].x1 = x1 > x0 + GC_MARK_W ? x1 : x0 + GC_MARK_W;
     }
-    lvc_done(cv);
+    draw(0);
+    draw(1);
+    if (any) lvc_done(cv);
 }

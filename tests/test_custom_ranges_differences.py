@@ -229,7 +229,6 @@ def test_report_color_key():
     ):
         assert part in key, part
     assert "attention required" not in key  # a color key describes, it does not instruct
-    assert 'a === "colors"' in REPORT
     # the report keeps its colors whatever the settings choose; by default the display colors are the same colors
     assert "always uses the time-in-ranges colors" in DOC_TEXT
     assert "whatever colors are chosen in the settings" in DOC_TEXT

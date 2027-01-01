@@ -56,18 +56,18 @@ def test_a_panel_with_older_firmware_is_one_issue_after_the_offline_panels_and_n
     changes = []
     m = M.MaintenanceIssues(types.SimpleNamespace(), lambda: changes.append(1))
     m.panel_offline("d3", "Shop")
-    m.set_older_panels({"d2": ("beta panel", "0.0.61"), "d1": ("Alpha panel", "0.0.62")})
+    m.set_older_panels({"d2": ("beta panel", "0.0.11"), "d1": ("Alpha panel", "0.0.12")})
     m._set("_repairs", ["A Repairs issue"])
     expected = M.PANEL_CONFIGURATIONS_VERSION
     assert m.issues() == [
         {"kind": "panel_offline", "name": "Shop"},
-        {"kind": "panel_firmware", "name": "Alpha panel", "version": "0.0.62", "expected": expected},
-        {"kind": "panel_firmware", "name": "beta panel", "version": "0.0.61", "expected": expected},
+        {"kind": "panel_firmware", "name": "Alpha panel", "version": "0.0.12", "expected": expected},
+        {"kind": "panel_firmware", "name": "beta panel", "version": "0.0.11", "expected": expected},
         {"kind": "repairs", "title": "A Repairs issue"},
     ]
     m._set("_repairs", [])
     assert m.attention is False  # the dashboard only: the panels' "Check Home Assistant" stays for Repairs
-    m.set_older_panels({"d2": ("beta panel", "0.0.61"), "d1": ("Alpha panel", "0.0.62")})  # unchanged: no report
+    m.set_older_panels({"d2": ("beta panel", "0.0.11"), "d1": ("Alpha panel", "0.0.12")})  # unchanged: no report
     n = len(changes)
     m.set_older_panels({})  # updated
     assert [i["kind"] for i in m.issues()] == ["panel_offline"] and len(changes) == n + 1

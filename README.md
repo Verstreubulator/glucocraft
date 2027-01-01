@@ -16,7 +16,7 @@ GlucoCraft is a Home Assistant custom integration designed to calculate and disp
 data provided by other integrations (statistics as defined in the published international consensus, a dashboard, a CGM
 Report with PDF (Portable Document Format) and printing, summary notifications, and data files for ESP32 wall panels).
 
-**Status:** pre-release (integration version 0.0.7). In the default catalog of Home Assistant's Marketplace and
+**Status:** pre-release (integration version 0.0.8). In the default catalog of Home Assistant's Marketplace and
 of HACS: search for GlucoCraft ([Installation](#installation)).
 
 ## Sources not supported for live display
@@ -112,6 +112,7 @@ section named in italics.
 GlucoCraft is in the default catalog of Home Assistant's Marketplace and of HACS. Once GlucoCraft is set up, the
 Documentation page of its dashboard describes each step in full (*Installing, Updating and Removing GlucoCraft*).
 
+<!-- ha-marketplace:exclude-start -->
 1. **Install** it: on Home Assistant 2026.11 and later, search for **GlucoCraft** in **Settings > Marketplace** and
    install it; on 2026.3.1 to 2026.10, search for **GlucoCraft** in HACS and select **Download**. If the search does
    not find it, add `https://github.com/Verstreubulator/glucocraft` as a custom repository with the category **Integration** (in HACS: the
@@ -121,6 +122,7 @@ Documentation page of its dashboard describes each step in full (*Installing, Up
    On Home Assistant 2026.11 and later, this button opens GlucoCraft in the Marketplace of your own Home Assistant:
 
    [![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Verstreubulator&repository=glucocraft&category=integration)
+<!-- ha-marketplace:exclude-end -->
 2. **Set it up:** restart Home Assistant (not needed after an installation through the Marketplace), select
    **Settings > Devices & services > Add integration > GlucoCraft**, read
    the disclaimer on the first screen and follow the setup steps; the Documentation page of the GlucoCraft dashboard
@@ -192,15 +194,15 @@ entities and folders of the installation; read it and remove names before sharin
 
 | Part | Version | Where it is set |
 |---|---|---|
-| Integration | 0.0.7 | `custom_components/glucocraft/manifest.json` (also the device version) |
-| Dashboard strategy | 0.0.2 | `www/glucocraft-strategy.js` |
-| Dashboard cards | 0.0.3 | `www/glucocraft-ui.js` |
-| Display card | 0.0.2 | `www/glucocraft-display-card.js` |
-| Documentation page | 0.0.2 | `www/glucocraft-docs.js` |
-| Report page | 0.0.3 | `www/glucocraft-report.js` |
-| Language module | 0.0.1 | `www/glucocraft-i18n.js` |
-| Shared module | 0.0.2 | `www/glucocraft-shared.js` |
-| Wall panel configurations | 0.0.2 | `panel_version` in each example panel configuration |
+| Integration | 0.0.8 | `custom_components/glucocraft/manifest.json` (also the device version) |
+| Dashboard strategy | 0.0.3 | `www/glucocraft-strategy.js` |
+| Dashboard cards | 0.0.4 | `www/glucocraft-ui.js` |
+| Display card | 0.0.3 | `www/glucocraft-display-card.js` |
+| Documentation page | 0.0.3 | `www/glucocraft-docs.js` |
+| Report page | 0.0.4 | `www/glucocraft-report.js` |
+| Language module | 0.0.2 | `www/glucocraft-i18n.js` |
+| Shared module | 0.0.3 | `www/glucocraft-shared.js` |
+| Wall panel configurations | 0.0.3 | `panel_version` in each example panel configuration |
 
 Each frontend file reports its version in the browser console; each panel shows its version on its About page and in
 Home Assistant's device information. Versions stay below 0.1.0 during the pre-release. The versions of the file

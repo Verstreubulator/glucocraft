@@ -427,9 +427,8 @@ def compute_weekly_trends(
     """Compute stats for each of the last N weeks (readings sorted by time; each week found by bisection).
     intervals: the reading interval at each reading (aligned with readings), None = from the readings; spans: the
     readings' weights over the whole list (gaps.weights), None = computed here.
-    windows: explicit (start, end) epoch seconds of each week, newest first, used instead of num_weeks and now. The
-    CGM Report passes weeks of 7 local days (local midnight to local midnight), which are 167 or 169 hours long across
-    a daylight-saving change; without windows each week is 7 x 24 hours counted back from now.
+    windows: explicit (start, end) epoch seconds of each week, newest first, used instead of num_weeks and now;
+    without windows each week is 7 x 24 hours counted back from now.
     The week rule is the enough-data rule (enough_data; as the weekly pages of the display card and the panels and
     Change Over Time): a week counts only with sensor active at least 70% of the week (covered time by the gap rule); a
     week with less is None, so every consumer of the weekly statistics shows it as a week without data."""

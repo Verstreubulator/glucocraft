@@ -30,8 +30,13 @@
  * Numbers, dates, times and units are not in the catalogues: the cards format them with the regional settings and pass
  * them as parameters.
  * A missing key shows the key itself (reported once on the console), so that a gap is visible, never silent.
+ * A file that cannot be read (no connection, a server error) is reported once on the console and tried again until it
+ * is read; load() waits for it, so that every card draws with its texts, never with keys. After LATE_TRIES tries the
+ * English texts stand in for another language's file, and late(areas) is true for an English one: a page whose other
+ * texts are loaded then says that it could not be loaded (gcNotLoaded, glucocraft-shared.js). GlucoCraft's files have
+ * a new address after an update, so that a browser page opened before it finds the old ones no more.
  */
-const GCI18N_VERSION = "0.0.1";
+const GCI18N_VERSION = "0.0.2";
 
 if (!globalThis.glucocraftI18n) {
   const FALLBACK = "en";
@@ -62,16 +67,41 @@ if (!globalThis.glucocraftI18n) {
     return out;
   };
 
-  // one catalogue file, fetched once; a missing file (another language without this area) is an empty catalogue
+  // the seconds to wait before each further try of a file that could not be read: a short interruption is over soon,
+  // a longer one is tried once a minute, as GlucoCraft's data files
+  const RETRY_S = [5, 15, 30, 60];
+  const LATE_TRIES = 3;         // a file is late after so many failed tries (20 seconds)
+  const lateFiles = new Set();  // the "language/area" of the late files
+  // the texts of one catalogue file; a language without this area (HTTP 404) is an empty catalogue, but English, the
+  // fallback, has every area. onLate is called once when the file is late; the tries go on
+  const readFile = async (id, url, optional, onLate) => {
+    for (let tries = 0; ; tries++) {
+      let reason;
+      try {
+        const r = await fetch(url);
+        if (r.ok) return flatten(await r.json());
+        if (r.status === 404 && optional) return {};
+        reason = `HTTP ${r.status}`;
+      } catch (err) { reason = err; }
+      if (!tries) console.warn(`GlucoCraft: language file ${id}.json not read; tried again until it is`, reason);
+      if (tries + 1 === LATE_TRIES) onLate();
+      await new Promise((done) => { setTimeout(done, 1000 * RETRY_S[Math.min(tries, RETRY_S.length - 1)]); });
+    }
+  };
+  // one catalogue file, fetched once for every card that waits for it; the wait for a late file of another language than
+  // English ends, and its texts are used from the next drawing after it was read
   const fetchFile = (code, area) => {
-    const id = `${code}/${area}`;
-    files[id] ||= fetch(new URL(`./i18n/${code}/${area}.json`, import.meta.url).href)
-      .then((r) => (r.ok ? r.json() : {}))
-      .catch((err) => {
-        console.warn(`GlucoCraft: language file ${id}.json not read`, err);
-        return {};
-      })
-      .then((data) => { texts[id] = flatten(data); });
+    const id = `${code}/${area}`, optional = code !== FALLBACK;
+    files[id] ||= new Promise((done) => {
+      readFile(id, new URL(`./i18n/${code}/${area}.json`, import.meta.url).href, optional, () => {
+        lateFiles.add(id);
+        if (optional) done();
+      }).then((entries) => {
+        texts[id] = entries;
+        if (lateFiles.delete(id)) build(api.language);
+        done();
+      });
+    });
     return files[id];
   };
 
@@ -110,6 +140,10 @@ if (!globalThis.glucocraftI18n) {
       const code = requested(hass);
       return code === api.language && areas.every((a) => areasOf[code]?.has(a));
     },
+    /** True once the texts of this area are loaded, in whatever language (a caller without a Home Assistant state). */
+    loaded(area = "frontend") { return !!areasOf[api.language]?.has(area); },
+    /** True while an English file of these areas is late: the page cannot be drawn with its texts for now. */
+    late(areas = ["frontend"]) { return areas.some((a) => lateFiles.has(`${FALLBACK}/${a}`)); },
     /** Load the catalogues of these areas for the language of this Home Assistant state, with the English fallback. */
     async load(hass, areas = ["frontend"]) {
       const code = requested(hass);

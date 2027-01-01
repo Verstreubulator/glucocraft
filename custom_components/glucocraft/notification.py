@@ -259,24 +259,21 @@ def _sufficient(stats: PeriodStats | None) -> bool:
     return enough_data(stats)
 
 
-# The periods whose missing data the not-enough-data line counts in hours (the others in days)
-_HOUR_PERIODS = ("6h", "24h")
-
-
 def not_enough_line(coordinator: GlucoCraftCoordinator, key: str) -> str:
     """The line that stands for a period without enough data (statistics.enough_data): "Last 30 days: not enough data
     yet. GlucoCraft shows a period's statistics once the sensor has covered at least 70% of it. So far it has covered
     23%. With no gaps, about 14 more days are needed." The coverage is shown in whole percent, on its side of the 70%
     rule (units.shown_against: 69.6% is 69.60%, never 70%); the time still needed is 70% of the period less the time
-    covered, rounded half up to whole hours (the 6- and 24-hour periods) or days, at least 1. Without readings in the
-    period the coverage is 0%."""
+    covered, rounded half up to whole days, or to whole hours when it is less than a day, at least 1 (as on the
+    dashboard and in the report: report.more_needed). Without readings in the period the coverage is 0%."""
     seconds = PERIOD_SECONDS[key]
     stats = coordinator.period_stats.get(key)
     covered = stats.covered_seconds if stats is not None else 0.0
     active = stats.sensor_active_exact if stats is not None else 0.0
     rg = _rg(coordinator)
-    step = 3600 if key in _HOUR_PERIODS else 86400
-    needed = max(1, int(round_half_up((ENOUGH_DATA_PCT * seconds / 100 - covered) / step)))
+    missing = ENOUGH_DATA_PCT * seconds / 100 - covered
+    step = 3600 if missing < 86400 else 86400
+    needed = max(1, int(round_half_up(missing / step)))
     more = tp("notify.not_enough.hours" if step == 3600 else "notify.not_enough.days", needed)
     return t(
         "notify.not_enough.line",

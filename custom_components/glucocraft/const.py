@@ -11,11 +11,11 @@ from typing import Any
 from .i18n import t
 
 DOMAIN = "glucocraft"
-# The version of the example wall-panel configurations released with this version of GlucoCraft (their panel_version;
-# the public build sets the public number). A panel whose firmware is older is an
-# issue of the Maintenance status (panel_notice.async_setup_panel_firmware). GlucoCraft never installs firmware: the
-# user builds the example configuration with ESPHome.
-PANEL_CONFIGURATIONS_VERSION = "0.0.2"
+# The version of the example wall-panel configurations released with this version of GlucoCraft: the same value as
+# their panel_version (docs/DEVELOPER_GUIDE.md section 11; a development build X.Y.Z-devN counts as X.Y.Z). A panel
+# whose firmware is older is an issue of the Maintenance status (panel_notice.async_setup_panel_firmware). GlucoCraft
+# never installs firmware: the user builds the example configuration with ESPHome.
+PANEL_CONFIGURATIONS_VERSION = "0.0.3"
 PLATFORMS = ["binary_sensor", "sensor"]
 # The config entry's format (config_flow.GlucoCraftConfigFlow.VERSION / MINOR_VERSION): 2.3 is the first format of
 # the published GlucoCraft; a later change of the stored settings raises it and adds a step to

@@ -19,6 +19,7 @@ import difflib
 import io
 import json
 import os
+import re
 import time
 import types
 from dataclasses import dataclass
@@ -524,7 +525,7 @@ def _report(monkeypatch) -> dict[str, str]:
         reader = pypdf.PdfReader(io.BytesIO(pdf))
         meta = reader.metadata
         out[f"report_meta|{name}"] = f"{pages} | {meta.title} | {meta.author} | {meta.subject} | {meta.creator}"
-        out[f"report_pdf_text|{name}"] = "\n".join(p.extract_text() for p in reader.pages)
+        out[f"{PDF_TEXT}{name}"] = "\n".join(p.extract_text() for p in reader.pages)
     return out
 
 
@@ -567,6 +568,50 @@ def _ipp_messages(monkeypatch) -> dict[str, str]:
 
 
 # ------------------------------------------------------------------------------------------------ the comparison
+PDF_TEXT = "report_pdf_text|"  # the outputs that pypdf extracts from the PDF
+
+
+def _characters(text: str) -> list[tuple[str, str]]:
+    """Every character of a text with the white space before it: "" (none), " " or "\\n" (a line break in it)."""
+    out = []
+    for m in re.finditer(r"(\s*)(\S)", text):
+        gap = "\n" if "\n" in m.group(1) else " " if m.group(1) else ""
+        out.append((gap, m.group(2)))
+    return out
+
+
+def _pdf_text_difference(want: str, got: str) -> str | None:
+    """The first difference of two texts extracted from a PDF, or None when they say the same.
+
+    Where the lines of an extracted text break is pypdf's choice, not the PDF's, and it differs between pypdf releases:
+    a line break in one text may be a space, or nothing at all, in the other. Everything else counts: every character
+    and its order, a space within a line, and the end of a word or a number (a break between two letters or two digits
+    is never nothing: "1" and "14" on two lines are not "114", nor "11" and "4").
+    """
+    a, b = _characters(want), _characters(got)
+    before = ""
+    for i in range(max(len(a), len(b))):
+        if i < min(len(a), len(b)) and a[i][1] == b[i][1]:
+            char, gaps = a[i][1], {a[i][0], b[i][0]}
+            one_token = (before.isalpha() and char.isalpha()) or (before.isdigit() and char.isdigit())
+            if len(gaps) == 1 or gaps == {" ", "\n"} or (gaps == {"", "\n"} and not one_token):
+                before = char
+                continue
+        shown = ["".join(g + c for g, c in x[max(0, i - 60) : i + 60]) for x in (a, b)]
+        return f"-{shown[0]!r}\n+{shown[1]!r}"
+    return None
+
+
+def _difference(key: str, want: str, got: str) -> str | None:
+    """The difference of one output from its snapshot as a text, or None."""
+    if want == got:
+        return None
+    if key.startswith(PDF_TEXT):
+        return _pdf_text_difference(want, got)
+    lines = difflib.unified_diff(want.splitlines(), got.splitlines(), "snapshot", "now", lineterm="", n=1)
+    return "\n".join(lines) or f"-{want!r}\n+{got!r}"
+
+
 def _compare(group: str, got: dict[str, str]) -> None:
     """Compare a group of outputs with the snapshot, or write it (GLUCOCRAFT_WRITE_SNAPSHOT=1)."""
     snap = json.loads(SNAPSHOT.read_text(encoding="utf-8")) if SNAPSHOT.is_file() else {}
@@ -579,13 +624,40 @@ def _compare(group: str, got: dict[str, str]) -> None:
     assert group in snap, f"no snapshot of {group}: write it with GLUCOCRAFT_WRITE_SNAPSHOT=1"
     want = snap[group]
     assert sorted(got) == sorted(want), sorted(set(got) ^ set(want))
-    bad = [k for k in want if got[k] != want[k]]
+    bad = {k: d for k in want if (d := _difference(k, want[k], got[k])) is not None}
     if bad:
-        k = bad[0]
-        diff = "\n".join(
-            difflib.unified_diff(want[k].splitlines(), got[k].splitlines(), "snapshot", "now", lineterm="", n=1)
-        )
+        k, diff = next(iter(bad.items()))
         pytest.fail(f"{len(bad)} English outputs changed, the first: {k}\n{diff[:6000]}")
+
+
+@pytest.mark.parametrize(
+    ("want", "got"),
+    [
+        ("Other groups:\nThe consensus", "Other groups: The consensus"),  # a line joined with a space
+        ("In Range\n21.9%\n(11 days)", "In Range21.9%(11 days)"),  # and with nothing
+        ("High,  181-250 \n\n", "High, 181-250"),  # the number of spaces, and the end
+    ],
+)
+def test_lines_joined_in_another_way_are_the_same_pdf_text(want, got):
+    assert _pdf_text_difference(want, got) is None and _pdf_text_difference(got, want) is None
+
+
+@pytest.mark.parametrize(
+    ("want", "got"),
+    [
+        ("Very high,\nabove 250", "Very high,\nabove 260"),  # a number
+        ("Time in\nrange", "Time in\nrange."),  # a character added at the end
+        ("Low 54-69\nHigh 181-250", "High 181-250\nLow 54-69"),  # the order
+        ("the target range", "the range"),  # a word left out
+        ("the target range", "the targetrange"),  # two words run together within a line
+        ("time\nin range", "timein range"),  # and at a line break
+        ("1\n14 days", "11\n4 days"),  # the same digits, other numbers
+        ("1 14 days", "11 4 days"),
+        ("Low", "low"),
+    ],
+)
+def test_any_other_change_of_the_pdf_text_is_a_difference(want, got):
+    assert _pdf_text_difference(want, got) is not None and _pdf_text_difference(got, want) is not None
 
 
 def test_notifications(make_coordinator, fake_hass, fixed_clock, monkeypatch):

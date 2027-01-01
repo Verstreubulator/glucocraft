@@ -182,7 +182,7 @@ def test_not_enough_data(coordinator, builder, key, needed):
 
 
 def test_monthly_sections_by_data(coordinator):
-    # 90 days with 69.9%: 63 days needed, 62.91 covered, 0.09 more: at least 1 day; 6 months without readings: 0%,
+    # 90 days with 69.9%: 63 days needed, 62.91 covered, 0.09 more: 2 hours; 6 months without readings: 0%,
     # 126 days needed
     c = coordinator()
     c.period_stats["90d"] = stats_record(data_availability=69.9, period_seconds=90 * 86400)
@@ -193,7 +193,7 @@ def test_monthly_sections_by_data(coordinator):
     c.period_stats_agp["180d"] = None
     text = N._build_monthly_summary(c)
     assert "Rolling 30 Days" in text and "Last 90 days: not enough data yet." in text
-    assert "So far it has covered 69.90%. With no gaps, about 1 more day is needed." in text
+    assert "So far it has covered 69.90%. With no gaps, about 2 more hours are needed." in text
     assert "Last 6 months: not enough data yet." in text and "So far it has covered 0%." in text
     assert "about 126 more days are needed" in text and "Long-Term Comparison" not in text
     assert text.count("This method is a GlucoCraft rule.") == 1  # the intro

@@ -126,7 +126,7 @@ def test_a_decimal_comma_never_rewrites_a_citation_locator():
     rewritten = [text for text, skipped in walker.nodes if not skipped]
     assert any(re.search(r"\d\.\d", t) for t in rewritten)  # the setting does reach the text
     assert not [t for t in rewritten if LOCATOR.search(t)]
-    assert '(<a class="cite" href="#ref-ada2026"' in html and '<span class="nodec">Table 6.2</span>)' in html
+    assert '(<a class="cite" href="#ref-ada2027"' in html and '<span class="nodec">Table 6.2</span>)' in html
 
 
 @needs_node
@@ -282,4 +282,4 @@ def test_a_link_elsewhere_on_the_page_opens_its_section():
     js = DOCS_JS
     assert 'window.addEventListener("location-changed", this._onHash);' in js
     assert 'window.addEventListener("hashchange", this._onHash);' in js
-    assert "this._openHash = (h) => {" in js
+    assert "this._openHash = (h, opened = false) => {" in js

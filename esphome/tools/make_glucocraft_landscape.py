@@ -428,7 +428,7 @@ esp_ldo:
   - voltage: 2.5V
     channel: 3
 
-# Wi-Fi 6 through the on-board ESP32-C6 (SDIO)
+# Wi-Fi 6 through the on-board ESP32-C6 (SDIO; ESPHome 2026.11 or newer)
 esp32_hosted:
   variant: ESP32C6
   reset_pin: GPIO54
@@ -438,26 +438,28 @@ esp32_hosted:
   d1_pin: GPIO15
   d2_pin: GPIO16
   d3_pin: GPIO17
-  active_high: true
   use_psram: true   # the Wi-Fi link's 48 KB buffer pool in PSRAM; without it: assert sdio_mempool_create (esphome#16574 / #16627)
 
 """,
     # the esp_hosted interface, for the co-processor firmware sensor below
     "includes": ["<esp_hosted.h>", "<esp_hosted_host_fw_ver.h>"],
-    # Every restart through ESPHome (an update over Wi-Fi, the Restart button, a settings change) first holds the ESP32-C6
-    # in reset for 20 ms (its enable line, GPIO54, low: the line is high while the C6 runs, esp32_hosted active_high), so
+    # Every restart through ESPHome (an update over Wi-Fi, the Restart button, a settings change) ends with the ESP32-C6
+    # held in reset for 20 ms (its enable line, GPIO54, low: the line is high while the C6 runs), so
     # that the C6 starts afresh with the ESP32-P4, as after removing the power. Without it the C6 could stay stuck after
     # an update over Wi-Fi (seen on the serial log: "sdmmc_send_cmd returned 0x107", "H_SDIO_DRV: failed to read
     # registers", a restart every 15 s until the power was removed); a plain restart did not trigger it.
-    "on_shutdown": """  on_shutdown:
-    - priority: -100   # after the other components' shutdown, just before the restart
+    "on_boot": """    - priority: 900   # before Wi-Fi starts: of the steps registered for a restart, the first one runs last
       then:
         - lambda: |-
-            // the ESP32-C6's enable line low: the C6 is held in reset and starts afresh with the ESP32-P4
-            gpio_reset_pin(GPIO_NUM_54);
-            gpio_set_direction(GPIO_NUM_54, GPIO_MODE_OUTPUT);
-            gpio_set_level(GPIO_NUM_54, 0);
-            delay(20);
+            // At every restart, after Wi-Fi was stopped: the ESP32-C6's enable line low for 20 ms, so that the C6
+            // starts afresh with the ESP32-P4. Earlier (esphome: on_shutdown) is too early: ESPHome still asks the C6
+            // to leave the Wi-Fi network after it, and the C6, already in reset, cannot answer.
+            esp_register_shutdown_handler([]() {
+              gpio_reset_pin(GPIO_NUM_54);
+              gpio_set_direction(GPIO_NUM_54, GPIO_MODE_OUTPUT);
+              gpio_set_level(GPIO_NUM_54, 0);
+              delay(20);
+            });
 """,
     "text_sensors": """  # The firmware of the Wi-Fi co-processor (the ESP32-C6 runs its own esp_hosted firmware, which should match the
   # host library that ESPHome builds into the panel; the start-up log shows both). Read only, from the ESP32-C6 itself
@@ -841,8 +843,8 @@ def identity(s: str, board: dict) -> str:
         s = one(s, "  buffer_size: 50%\n", "  buffer_size: 100%\n  byte_order: little_endian\n")
     if board.get("includes"):
         s = one(s, "  includes:\n", "  includes:\n" + "".join(f"    - {i}\n" for i in board["includes"]))
-    if board.get("on_shutdown"):
-        s = one(s, "  on_boot:\n", board["on_shutdown"] + "  on_boot:\n")
+    if board.get("on_boot"):
+        s = one(s, "  on_boot:\n", "  on_boot:\n" + board["on_boot"])
     if board.get("substitutions"):
         # the board's own substitutions, after the square panel's
         webhook = "  gc_webhook_id: !secret glucocraft_panel_webhook_id\n"

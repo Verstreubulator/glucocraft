@@ -7,6 +7,8 @@ Rules under test:
   the user's confirmation discards the later readings. A clock that jumps ahead cannot purge more than the retention
   allows relative to the stored data. Three consecutive live readings measured more than an hour before the clock
   open the Repairs warning that the clock may be ahead; the first reading within the hour closes it.
+- Change Over Time and the weekly pages are calculated again once a clock that was ahead is right again, and at once
+  when the readings later than the clock are discarded.
 - A GlucoCraft entity is never a source: the settings exclude and reject it, and the coordinator ignores it with a
   Repairs notice.
 - The history import reads every recorded state with its attributes (also a repeated value), takes each reading's
@@ -66,6 +68,10 @@ class FakeIssues:
     def async_get(self, hass):
         """The issue registry (this stand-in itself)."""
         return self
+
+    def async_get_issue(self, domain, issue_id):
+        """An open issue, never one the user ignored; None without it."""
+        return types.SimpleNamespace(dismissed_version=None) if issue_id in self.open else None
 
 
 @pytest.fixture
@@ -231,6 +237,41 @@ class TestClock:
         assert c.discard_readings_after_clock() == 3
         assert c.current_glucose == 110.0
         assert c.no_current_data is False
+
+    def test_discard_calculates_every_statistic_again(self, tmp_path):
+        """The weekly values hold no reading that was discarded, although they were calculated less than an hour ago."""
+        c = source_coordinator(tmp_path)
+        now = int(time.time())
+        _with_readings(c, now - 15 * 86400, 15 * 288, value=100.0)
+        _with_readings(c, now + 86400, 4 * 288, value=200.0)
+        c._stats_pass(now + 5 * 86400)  # the clock was 5 days ahead
+        assert c.trend_weeks[0].mean > 100.0
+        assert c.discard_readings_after_clock() == 4 * 288
+        assert c.trend_weeks[0].mean == 100.0 and c.period_stats["14d"].mean == 100.0
+
+    def test_a_pass_copied_before_the_discard_is_not_assigned(self, tmp_path):
+        """A pass that began while the clock was ahead and ends after the discard changes nothing."""
+        c = source_coordinator(tmp_path)
+        now = int(time.time())
+        _with_readings(c, now - 15 * 86400, 15 * 288, value=100.0)
+        _with_readings(c, now + 86400, 4 * 288, value=200.0)
+        copied = c.locked(c._stats_copy)
+        c.discard_readings_after_clock()
+        c._compute_all_stats(now + 5 * 86400, copied)
+        assert c.trend_weeks[0].mean == 100.0
+
+    def test_change_over_time_follows_a_clock_set_back(self, tmp_path):
+        """Calculated while the clock was 5 days ahead, it is calculated again at the next pass, then hourly."""
+        c = source_coordinator(tmp_path)
+        now = int(time.time())
+        _with_readings(c, now - 15 * 86400, 15 * 288)
+        c._stats_pass(now + 5 * 86400)
+        c._stats_pass(now)
+        assert c.change_at == now
+        c._stats_pass(now + 3599)
+        assert c.change_at == now
+        c._stats_pass(now + 3600)
+        assert c.change_at == now + 3600
 
     def test_an_older_reading_is_logged_once_per_source(self, tmp_path, caplog):
         """A reading older than the source's last measurement is dropped; the first one is logged (INFO, without the
@@ -874,7 +915,9 @@ class TestCatchUp:
         states = [self._recorded(130 + k, now - 7200 + 300 * k, now - 7200 + 300 * k + 30) for k in range(1, 7)]
         self._recorder(monkeypatch, states)
         assert c.discard_readings_after_clock() == 3
+        before = c.change
         assert asyncio.run(c.async_catch_up()) == 6
+        assert before and c.change and c.change is not before  # Change Over Time has the imported readings at once
         assert c.storage.reading_count == 18 and c.last_reading_ts == now - 7200 + 1800
         assert c._src_last_ts["sensor.p"] == now - 7200 + 1800
 

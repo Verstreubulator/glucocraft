@@ -47,6 +47,7 @@ MON, TUE, WED, THU, FRI, SAT, SUN = range(7)
         ("PT", SUN),
         ("PR", SUN),
         ("CO", SUN),
+        ("IS", SUN),
         # half-hour and 45-minute time zones play no part: India (+05:30) and Nepal (+05:45) start on Sunday,
         # Sri Lanka (+05:30) and Australia (Adelaide +09:30) on Monday
         ("IN", SUN),
@@ -70,8 +71,8 @@ MON, TUE, WED, THU, FRI, SAT, SUN = range(7)
         ("CL", MON),
         ("TR", MON),
         ("VN", MON),
+        ("AE", MON),
         # Saturday
-        ("AE", SAT),
         ("EG", SAT),
         ("IR", SAT),
         ("IQ", SAT),
@@ -105,6 +106,35 @@ def test_first_weekday_explicit_choice_wins(setting, expected, country):
 def test_first_weekday_unknown_setting_is_automatic():
     assert resolve_first_weekday("tuesday", "DE") == MON
     assert resolve_first_weekday("6", "DE") == MON
+
+
+# ------------------------------------------------------------------------------------------------ time format
+@pytest.mark.parametrize(
+    "country,expected",
+    [
+        # 12-hour (CLDR timeData, the preferred hour cycle "h")
+        *((k, "12") for k in ("US", "CA", "AU", "NZ", "IN", "PH", "PK", "BD", "EG", "SA")),
+        *((k, "12") for k in ("MX", "CO", "PE", "VE", "PR", "KR", "TW", "HK", "SG", "MY", "GR", "AE", "JO", "ET")),
+        # 24-hour
+        *((k, "24") for k in ("GB", "IE", "DE", "FR", "ES", "IT", "SE", "CH", "RU", "TR", "IL", "ZA", "NG", "KE")),
+        *((k, "24") for k in ("BR", "AR", "CL", "JP", "CN", "TH", "VN", "ID", "IR", "MA")),
+        ("ZZ", "24"),  # unknown country: the CLDR default
+        (None, "12"),  # without a country: the conventions of the United States
+    ],
+)
+def test_time_format_automatic_by_country(country, expected):
+    assert resolve_time("auto", country) == expected
+
+
+@pytest.mark.parametrize(
+    ("country", "language", "expected"),
+    [("CA", "fr", "24"), ("ca", "fr-CA", "24"), ("CA", "en", "12"), ("CA", None, "12"), ("SY", "ku", "24")]
+    + [("SY", "ar", "12"), ("US", "fr", "12"), (None, "fr", "12"), (None, None, "12"), ("FR", "en", "24")],
+)
+def test_time_format_automatic_by_language_where_cldr_has_one(country, language, expected):
+    assert resolve_time("auto", country, language) == expected
+    assert regional_from_settings({}, country, language).time == expected
+    assert resolve_time("12", country, language) == "12"  # a choice wins
 
 
 # ------------------------------------------------------------------------------------------------ decimal separator
@@ -364,7 +394,7 @@ def test_as_dict_is_exactly_the_contract():
             "fr",
             "mmol/L",
             {
-                "time_format": "12",
+                "time_format": "24",
                 "date_format": "YMD",
                 "first_weekday": 6,
                 "decimal_separator": ",",
@@ -377,9 +407,9 @@ def test_as_dict_is_exactly_the_contract():
             "ar",
             "mg/dL",
             {
-                "time_format": "24",
+                "time_format": "12",
                 "date_format": "DMY",
-                "first_weekday": 5,
+                "first_weekday": 0,
                 "decimal_separator": ".",
                 "a1c_unit": "percent",
                 "paper_size": "a4",

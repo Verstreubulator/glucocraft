@@ -34,7 +34,7 @@ code (the integrations, libraries, issues and documentation behind its rules) ar
 | The dashboard, its cards, the display card, the report page and the Documentation page | `custom_components/glucocraft/www/` | JavaScript (no build step) |
 | The example wall-panel configurations and the C++ headers they include | `esphome/` | ESPHome YAML, C++ |
 | The test suite | `tests/` (see [tests/README.md](../tests/README.md)) | Python (pytest), a few tests run JavaScript with Node |
-| The tests on Home Assistant itself | `tests_ha/` (see [tests/README.md](../tests/README.md#tests-on-home-assistant-itself)) | Python (pytest with `pytest-homeassistant-custom-component`) |
+| The tests on Home Assistant itself | `tests_ha/` (see [tests/README.md](../tests/README.md#tests-on-home-assistant-itself)) | Python (pytest with `pytest-homeassistant`) |
 | The developer tools: the synthetic test data (section 12), the test language `pseudo` (section 2), the PDF/UA-1 check of the CGM Report and the brand icon | `tools/` (`synth/`, `i18n/make_pseudo.py`, `check_pdf_ua.py`, `make_brand_icon.py`) | Python |
 
 The integration has one runtime dependency, `reportlab` (the PDF), declared in `manifest.json`. The cards are plain
@@ -348,7 +348,7 @@ From the repository root:
 ```
 python -m pip install -r requirements_test.txt
 python -m pytest                   # the whole suite
-python -m pytest -m "not slow"     # without the PDF renders
+python -m pytest -m "not slow"     # without the slow tests (whole reports and PDFs)
 ruff check .                       # lint, configured in pyproject.toml
 ruff format --check .              # formatting (line length 120); `ruff format .` applies it
 npx eslint@9 custom_components/glucocraft/www   # the dashboard files (configuration in eslint.config.js)
@@ -359,11 +359,25 @@ npx eslint@9 custom_components/glucocraft/www   # the dashboard files (configura
   Python. The tests do not need Home Assistant:
   `tests/ha_stub.py` stands in for it (see [tests/README.md](../tests/README.md)).
 * Tests that run the cards' JavaScript need `node` on the path; without it they are skipped.
+* `tests/test_panel_limit_runs.py` compiles the panels' drawing code: it needs a C++ compiler (`CXX`, or `c++`, `g++`
+  or `clang++` on the path); without one it is skipped.
 * `tests_ha/` runs GlucoCraft on Home Assistant itself, in a virtual environment of its own on Linux or macOS
   (`python -m pip install -r tests_ha/requirements.txt`, then `python -m pytest tests_ha`; see
-  [tests/README.md](../tests/README.md#tests-on-home-assistant-itself)). The CI runs it on the oldest supported and
-  the newest tested Home Assistant.
-* The panel tests (`tests/test_panel_configs.py`, `test_panel_rounding.py` and the panel parts of
+  [tests/README.md](../tests/README.md#tests-on-home-assistant-itself)).
+* The CI (`.github/workflows/tests.yml`) runs the same on every push and pull request, every night and on a release
+  tag: ruff, the whole suite (the slow tests and all the others as two parts side by side; the check `tests` is the
+  result of both), and `tests_ha/` on the oldest supported and the newest tested Home Assistant.
+* `.github/workflows/upcoming_releases.yml` looks ahead, once a week and when started by hand: `tests_ha/` on the
+  newest beta of Home Assistant, and `esphome config` with the newest beta of ESPHome over the example panel
+  configurations (the newest release of each while there is no newer beta). It is there so that GlucoCraft is adapted
+  before a release reaches its users: a failure means that a coming release needs a change here, not that the current
+  code is wrong, so it is separate from `tests.yml` and never runs for a pull request. It pins no version. The ESPHome
+  part fails only for a configuration that is not valid; the warnings about options that ESPHome will remove are in
+  its log.
+* Home Assistant announces a change that will break an integration months ahead, with a warning in the log ("Detected
+  that custom integration 'glucocraft' ...", "The deprecated ... was used from glucocraft"). Every test of `tests_ha/`
+  fails on such a warning about GlucoCraft, as it does on an error that GlucoCraft logs (`tests_ha/conftest.py`).
+* The panel tests (`tests/test_panel_configs.py`, `test_panel_limit_runs.py`, `test_panel_rounding.py` and the panel parts of
   `tests/test_entity_ids.py`, `test_optional_features.py`, `test_accessibility_checks.py`, `test_pseudo_locale.py`,
   `test_disclaimer.py`, `test_no_suggested_uses.py`, `test_panel_contrast_rule.py`, `test_card_shared_copies.py`,
   `test_limit_readings.py`, `test_published_texts.py` and `test_settings_and_standards.py`) read the example panel
@@ -398,7 +412,9 @@ npx eslint@9 custom_components/glucocraft/www   # the dashboard files (configura
   for a rule matters, the text states the reason in plain words; the history of the decisions stays in the
   maintainer's records, outside the public repository. A reference to the public repository's own pull requests and
   issues (`#123`) is allowed. The release scan checks this for every published file.
-* Dependencies of the checks: `requirements_test.txt` pins every test and lint package to an exact version. The CI
+* Dependencies of the checks: `requirements_test.txt` pins every test and lint package to an exact version;
+  `tests_ha/requirements.txt` pins Home Assistant's own test harness, which brings the Home Assistant of the same
+  version, and that release's frontend (the version in its `package_constraints.txt`). The CI
   workflows (`.github/workflows/`) pin GitHub's own actions (`actions/checkout`, `actions/setup-python`,
   `actions/setup-node`) to the commit of a release, with its version in a comment, and `.github/dependabot.yml`
   proposes their updates every week; the validation actions follow the branches their documentation names

@@ -107,12 +107,18 @@ def test_hacs_and_hassfest_workflows():
 
 
 def test_the_test_workflow_runs_ruff_the_suite_and_the_home_assistant_tests():
-    """tests.yml: ruff, the suite (the PDF renders at night and on tags), and tests_ha on the oldest Home Assistant
-    that hacs.json supports and on the newest tested one."""
+    """tests.yml: ruff, the whole suite in two parts (the slow tests and all the others) with one result, the check
+    "tests", and tests_ha on the oldest Home Assistant that hacs.json supports and on the newest tested one."""
     workflow = yaml.safe_load((REPO / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8"))
     steps = {job: [s.get("run", "") for s in spec["steps"]] for job, spec in workflow["jobs"].items()}
     assert {"ruff check .", "ruff format --check ."} <= set(steps["ruff"])
-    assert {'python -m pytest -m "not slow"', "python -m pytest"} <= set(steps["tests"])
+    suite = workflow["jobs"]["suite"]
+    assert 'python -m pytest -m "${{ matrix.part }}"' in steps["suite"]
+    assert sorted(suite["strategy"]["matrix"]["part"]) == ["not slow", "slow"]  # together: every test
+    assert not any("if" in step for step in suite["steps"])  # on every event the same
+    result = workflow["jobs"]["tests"]
+    assert result["needs"] == "suite" and result["if"] == "always()"  # a failed part is no skipped check
+    assert steps["tests"] == ['test "${{ needs.suite.result }}" = "success"']
     assert "python -m pytest tests_ha" in steps["home-assistant"]
     matrix = workflow["jobs"]["home-assistant"]["strategy"]["matrix"]["requirements"]
     assert matrix == ["requirements_minimum.txt", "requirements.txt"]
@@ -161,7 +167,7 @@ def fake_hass(tmp_path, entries=(), users=None):
         return (users or {}).get(user_id)
 
     return types.SimpleNamespace(
-        config=types.SimpleNamespace(path=lambda *p: str(Path(tmp_path, *p)), time_zone="UTC"),
+        config=types.SimpleNamespace(path=lambda *p: str(Path(tmp_path, *p)), time_zone="UTC", language="en"),
         async_add_executor_job=run,
         services=FakeServices(),
         data={},
@@ -505,6 +511,49 @@ def test_removal_keeps_the_readings_for_a_reinstall_by_default(init, tmp_path, m
     assert ha_stub.STORE_DATA["glucocraft.lab_a1c"] == LAB and ha_stub.STORE_DATA["glucocraft.sensor_events"] == EVENTS
     assert "glucocraft_kept_readings" in dismissed
     assert kept.kept_summary(str(readings)) is None
+
+
+def test_removal_before_any_setup_loads_the_texts_in_the_executor(init, tmp_path, monkeypatch):
+    """A disabled entry deleted after a restart: no setup has loaded the texts, and the event loop reads no file."""
+    from glucocraft import i18n
+
+    _readings_file(tmp_path / "glucocraft", "e1")
+    monkeypatch.setattr(i18n, "_state", {"language": None, "requested": None, "texts": {}})
+    in_executor, loads = [], []
+    read = i18n.load
+
+    def load(language):
+        loads.append((language, bool(in_executor)))
+        return read(language)
+
+    monkeypatch.setattr(i18n, "load", load)
+    ir = sys.modules["homeassistant.helpers.issue_registry"]
+    monkeypatch.setattr(ir, "async_get", lambda hass: types.SimpleNamespace(issues={}), raising=False)
+    pn = sys.modules["homeassistant.components.persistent_notification"]
+    created = []
+    monkeypatch.setattr(pn, "async_dismiss", lambda hass, nid: None, raising=False)
+    monkeypatch.setattr(pn, "async_create", lambda hass, msg, title=None, nid=None: created.append(title))
+    monkeypatch.setattr(init, "panel_device_ids", lambda hass: [])
+
+    async def nothing(hass):
+        return None
+
+    monkeypatch.setattr(init, "async_remove_strategy_dashboard", nothing)
+    monkeypatch.setattr(init, "async_unregister_lovelace_resources", nothing)
+    _fake_recorder(init, monkeypatch, [])
+    hass = fake_hass(tmp_path)
+
+    async def run(fn, *args):
+        in_executor.append(fn)
+        try:
+            return fn(*args)
+        finally:
+            in_executor.pop()
+
+    hass.async_add_executor_job = run
+    asyncio.run(init.async_remove_entry(hass, types.SimpleNamespace(entry_id="e1", data={})))
+    assert created == ["GlucoCraft deleted"]
+    assert loads == [("en", True)]
 
 
 def test_nothing_is_kept_without_a_readings_file(init, tmp_path, monkeypatch):

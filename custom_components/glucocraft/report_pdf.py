@@ -281,8 +281,8 @@ def report_scope() -> str:
 # separator setting leaves them unchanged (_dx). In a report in mmol/L the paired thresholds are written with mmol/L
 # first (_both); both units stay as published. The ADA citations are placeholders ({ada_a}, {ada_b}).
 NB = " "
-ADA_A = "American Diabetes Association Professional Practice Committee for Diabetes, 2026a"
-ADA_B = "American Diabetes Association Professional Practice Committee for Diabetes, 2026b"
+ADA_A = "American Diabetes Association Professional Practice Committee for Diabetes, 2027a"
+ADA_B = "American Diabetes Association Professional Practice Committee for Diabetes, 2027b"
 
 
 def ctx(name: str, **params) -> str:
@@ -313,19 +313,19 @@ REFERENCES = (
         ),
     ),
     (
-        "ada2026",
+        "ada2027",
         (
-            "American Diabetes Association Professional Practice Committee for Diabetes. (2026a). 6. Glycemic goals, "
-            "hypoglycemia, and hyperglycemic crises: Standards of Care in Diabetes—2026. <i>Diabetes Care, 49</i>"
-            "(Suppl. 1), S132–S149. https://doi.org/10.2337/dc26-S006"
+            "American Diabetes Association Professional Practice Committee for Diabetes. (2027a). 6. Glycemic goals, "
+            "hypoglycemia, and hyperglycemic crises: Standards of Care in Diabetes—2027. <i>Diabetes Care, 50</i>"
+            "(Suppl. 1), S144–S171. https://doi.org/10.2337/dc27-S006"
         ),
     ),
     (
-        "ada2026b",
+        "ada2027b",
         (
-            "American Diabetes Association Professional Practice Committee for Diabetes. (2026b). 7. Diabetes "
-            "technology: Standards of Care in Diabetes—2026. <i>Diabetes Care, 49</i>(Suppl. 1), S150–S165. "
-            "https://doi.org/10.2337/dc26-S007"
+            "American Diabetes Association Professional Practice Committee for Diabetes. (2027b). 7. Diabetes "
+            "technology: Standards of Care in Diabetes—2027. <i>Diabetes Care, 50</i>(Suppl. 1), S172–S190. "
+            "https://doi.org/10.2337/dc27-S007"
         ),
     ),
     (
@@ -437,6 +437,31 @@ def _fit(mn, mx, min_spread=20.0):
         mn, mx = c - min_spread / 2.0, c + min_spread / 2.0
     m = (mx - mn) * 0.15 / 0.70
     return mn - m, mx + m
+
+
+def _runs(vals, breaks=()):
+    """Return the runs of consecutive bins of a curve that have a value, as lists of their indices; a run also ends
+    before each bin in `breaks` (a data gap between two bins that both have a value)."""
+    runs, on = [], False
+    for i, v in enumerate(vals):
+        if v is None:
+            on = False
+            continue
+        if on and i not in breaks:
+            runs[-1].append(i)
+        else:
+            runs.append([i])
+        on = True
+    return runs
+
+
+def _run_points(run, xs, ys, half):
+    """Return the points (x, y) of one run (_runs), each in the middle of its bin; of a bin alone, two points `half` to
+    each side of its middle, inside the chart."""
+    if len(run) > 1:
+        return [(xs[i], ys[i]) for i in run]
+    i, edge = run[0], (xs[1] - xs[0]) / 2  # the chart ends half a bin outside the first and the last middle
+    return [(max(xs[i] - half, xs[0] - edge), ys[i]), (min(xs[i] + half, xs[-1] + edge), ys[i])]
 
 
 def _step(lo, hi, n=5):
@@ -1287,14 +1312,20 @@ class Report:
         return self.buf.getvalue(), total
 
     # ------------------------------------------------------------------ chart pieces
-    def axes_box(self, x, y, w, h, lo, hi, ylabels=True, xlabels=True, size=MIN_PT):
-        """Draw a chart frame with the grid in the display unit and the time axis; return the y function (mg/dL)."""
+    def axes_box(self, x, y, w, h, lo, hi, ylabels=True, xlabels=True, size=MIN_PT, in_range=False):
+        """Draw a chart frame with the grid in the display unit and the time axis; return the y function (mg/dL).
+
+        in_range: the light background of 70 to 180 mg/dL, under the grid and the frame."""
         c = self.c
 
         def sy(v):
             """The y position of a value on the chart."""
             return y + (v - lo) / (hi - lo) * h
 
+        if in_range and lo < HIGH and hi > LOW:
+            a, b = sy(max(LOW, lo)), sy(min(HIGH, hi))
+            c.setFillColor(self.ink(0.95))
+            c.rect(x, a, w, b - a, fill=1, stroke=0)
         sf = MGDL_PER_MMOLL if _mm() else 1.0  # grid in the display unit, positions in mg/dL
         raw = (hi - lo) / sf / 5
         st = next((q for q in (0.5, 1, 2, 5, 10) if q >= raw), 10) if _mm() else _step(lo, hi, 5)
@@ -1379,19 +1410,27 @@ class Report:
         self.c.clipPath(p, stroke=0, fill=0)
         return True
 
-    def band_path(self, xs, lower, upper):
-        """Return the closed path between a lower and an upper line (None where too few points exist)."""
+    def line_path(self, runs, xs, ys, half):
+        """Return the path of a line through each run of bins (_runs); a bin alone is drawn `half` to each side of its
+        middle, so that a value between two gaps is seen."""
         p = self.c.beginPath()
-        pts_u = [(x, v) for x, v in zip(xs, upper, strict=False) if v is not None]
-        pts_l = [(x, v) for x, v in zip(xs, lower, strict=False) if v is not None]
-        if len(pts_u) < 2 or len(pts_l) < 2:
-            return None
-        p.moveTo(*pts_u[0])
-        for q in pts_u[1:]:
-            p.lineTo(*q)
-        for q in reversed(pts_l):
-            p.lineTo(*q)
-        p.close()
+        for run in runs:
+            pts = _run_points(run, xs, ys, half)
+            p.moveTo(*pts[0])
+            for q in pts[1:]:
+                p.lineTo(*q)
+        return p
+
+    def band_path(self, runs, xs, lower, upper, half):
+        """Return the path of the area between a lower and an upper line: one closed shape per run of bins (_runs), so
+        that the area is interrupted where the line is; a bin alone as in line_path."""
+        p = self.c.beginPath()
+        for run in runs:
+            pts = _run_points(run, xs, upper, half) + _run_points(run, xs, lower, half)[::-1]
+            p.moveTo(*pts[0])
+            for q in pts[1:]:
+                p.lineTo(*q)
+            p.close()
         return p
 
     # ------------------------------------------------------------------ the standard page (14 days)
@@ -1693,42 +1732,30 @@ class Report:
             alt = _alt_profile(prof, title)
             limits = _alt_limits(r.get("profile_limits") or [])
             with self.tg.figure(f"{alt} {limits}" if limits else alt, (x - 30, yb - 14, x + w + 24, yb + h + 14)):
-                sy = self.axes_box(x, yb, w, h, lo, hi)
+                sy = self.axes_box(x, yb, w, h, lo, hi, in_range=True)
                 self.text(x - 26, yb + h + 6, _unit(), MIN_PT, False, 0.3)
-                if lo < HIGH and hi > LOW:
-                    a, b = sy(max(LOW, lo)), sy(min(HIGH, hi))
-                    c.setFillColor(self.ink(0.95))
-                    c.rect(x, a, w, b - a, fill=1, stroke=0)
                 xs = [x + (i / 4 + 0.125) / 24 * w for i in range(96)]
+                half = w / 96 / 2  # a bin alone is drawn over its 15 minutes
 
                 def P(k):
                     """The y positions of one percentile curve (None where it has no value)."""
                     return [sy(v) if v is not None else None for v in prof.get(k, [None] * 96)]
 
+                med = P("p50")
+                runs = _runs(med)  # a bin has all five percentiles or none
                 for lo_k, hi_k, alpha in (("p5", "p95", 0.32), ("p25", "p75", 0.70)):
                     for zlo, zhi, key in ZONES:
                         c.saveState()
                         if self.clip_zone(x, yb, w, h, sy, zlo, zhi):
-                            path = self.band_path(xs, P(lo_k), P(hi_k))
-                            if path is not None:
-                                c.setFillColor(self.zone_fill(key, alpha))
-                                c.drawPath(path, fill=1, stroke=0)
+                            c.setFillColor(self.zone_fill(key, alpha))
+                            c.drawPath(self.band_path(runs, xs, P(lo_k), P(hi_k), half), fill=1, stroke=0)
                         c.restoreState()
-                med = P("p50")
                 for zlo, zhi, key in ZONES:
                     c.saveState()
                     if self.clip_zone(x, yb, w, h, sy, zlo, zhi):
                         c.setStrokeColor(self.zone_fill(key) if self.color else self.ink(0.0))
                         c.setLineWidth(2.6)
-                        p = c.beginPath()
-                        started = False
-                        for xx, yy in zip(xs, med, strict=False):
-                            if yy is None:
-                                started = False
-                                continue
-                            p.lineTo(xx, yy) if started else p.moveTo(xx, yy)
-                            started = True
-                        c.drawPath(p, fill=0, stroke=1)
+                        c.drawPath(self.line_path(runs, xs, med, half), fill=0, stroke=1)
                     c.restoreState()
                 self.range_lines(x, w, sy, lo, hi)
                 # the times of day with readings at the sensor's limit, at the chart's bottom (LO) and top (HI) edges
@@ -1804,17 +1831,9 @@ class Report:
 
                         def seg(pred, colkey, width, xs=xs, vals=vals, brk=brk, sy=sy):
                             """Stroke the parts of the day's line whose values meet pred, broken at data gaps."""
-                            p, on, any_ = c.beginPath(), False, False
-                            for i, (xx, v) in enumerate(zip(xs, vals, strict=False)):
-                                if i in brk:  # a data gap before this slot (report.daily_breaks)
-                                    on = False
-                                if v is None or not pred(v):
-                                    on = False
-                                    continue
-                                yy = sy(min(max(v, lo), hi))
-                                p.lineTo(xx, yy) if on else p.moveTo(xx, yy)
-                                on, any_ = True, True
-                            if any_:
+                            ys = [sy(min(max(v, lo), hi)) if v is not None and pred(v) else None for v in vals]
+                            runs = _runs(ys, brk)  # brk: a data gap before these slots (report.daily_breaks)
+                            if runs:
                                 if colkey:
                                     c.setStrokeColor(
                                         self.zone_fill(colkey)
@@ -1826,7 +1845,7 @@ class Report:
                                 c.setLineWidth(width)
                                 if not self.color and colkey == "high":
                                     c.setDash(2, 1.2)
-                                c.drawPath(p, fill=0, stroke=1)
+                                c.drawPath(self.line_path(runs, xs, ys, 1.0), fill=0, stroke=1)
                                 c.setDash()
 
                         seg(lambda v: True, None, 0.8)
@@ -2324,23 +2343,27 @@ class Report:
 
     # ------------------------------------------------------------------ the weekly trend
     def weekly_trend(self):
-        """Add the weekly trend: three small bar charts (TIR, CV, mean) and the table of the weeks."""
+        """Add the weekly trend: three small bar charts (TIR, CV, mean) and the table of the weeks. A measure that no
+        week has a value of (no week with enough data) has no chart, as on the Report page; the table says why."""
         wk = self.d.get("weekly") or []
         if not wk:
             return
         n = len(wk)
         section = tp("report.weekly.title", n)
-        self.heading(section, t("report.weekly.caption"), keep=150)
-        charts = [
+        measures = [
             (t("report.weekly.chart.tir"), "tir", lambda v: v),
             (t("report.weekly.chart.cv"), "cv", lambda v: v),
             (t("report.weekly.chart.mean", unit=_unit()), "mean", lambda v: v / MGDL_PER_MMOLL if _mm() else v),
         ]
+        charts = [m for m in measures if any(w.get(m[1]) is not None for w in wk)]
+        half = (n + 1) // 2
+        table_h = 9 + (half + 1) * 11 + 4
+        self.heading(section, t("report.weekly.caption"), keep=150 if charts else table_h)
         cw = (PAGE_W - 2 * M - 2 * 14) / 3
         ch = 70
 
         def mini(y):
-            """Draw the three bar charts side by side, each with its title."""
+            """Draw the bar charts side by side, each with its title."""
             c = self.c
             for i, (title, key, conv) in enumerate(charts):
                 x0 = M + i * (cw + 14)
@@ -2349,8 +2372,6 @@ class Report:
                 xs = [x0 + 18 + (k + 0.5) * (cw - 18) / n for k in range(n)]
                 vv = [conv(w[key]) if w.get(key) is not None else None for w in wk]
                 got = [v for v in vv if v is not None]
-                if not got:
-                    continue
                 lo, hi = (
                     (0.0, 100.0) if key == "tir" else _fit(min(got), max(got), 4 if _mm() and key == "mean" else 10)
                 )
@@ -2386,8 +2407,8 @@ class Report:
                     self.text(x0 + 18, yb - 9, _date(wk[0]["week_end"], short=True), MIN_PT, False, 0.4)
                     self.text(x0 + cw, yb - 9, _date(wk[-1]["week_end"], short=True), MIN_PT, False, 0.4, "right")
 
-        self.block(16 + ch + 16, mini)
-        half = (n + 1) // 2
+        if charts:
+            self.block(16 + ch + 16, mini)
         colw = (PAGE_W - 2 * M) / 2
         cols = (
             (t("report.weekly.col.week"), 0, "left"),
@@ -2422,7 +2443,7 @@ class Report:
                                 with self.td():
                                     self.text(x + f * colw, ty, v, 8, False, 0.1, al)
 
-        self.block(9 + (half + 1) * 11 + 4, table)
+        self.block(table_h, table)
         self.para(_legend("tir", "cv", "mean", "data_week"), size=MIN_PT, g=0.35)
         with self.notes(section):
             self.note(tp("report.weekly.notes", n))

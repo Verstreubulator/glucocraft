@@ -158,6 +158,12 @@ class SourceNotices:
             translation_placeholders=placeholders,
         )
 
+    def _issue_ignored(self, issue_id: str) -> bool:
+        """Return True when the user ignored this Repairs notice. Home Assistant keeps that choice with the notice,
+        across restarts too, and deleting the notice discards it."""
+        issue = ir.async_get(self.hass).async_get_issue(DOMAIN, issue_id)
+        return issue is not None and issue.dismissed_version is not None
+
     @callback
     def _clear_former_source_issues(self) -> None:
         """Delete the source notices of entities that are no longer sources (a source changed in the settings)."""
@@ -331,24 +337,28 @@ class SourceNotices:
         notices, every 5 minutes): it does not exist (once Home Assistant has started), its value has been no expiry at
         EXPIRY_UNRECOGNIZED_CHECKS checks in a row, or its expiry lies more than EXPIRY_PAST_SECONDS in the past while
         readings still arrive (a start time or a last-reading time picked by mistake, or an entity that stopped). A
-        notice, not a refusal: the choice may be deliberate."""
+        notice, not a refusal: the choice may be deliberate. A notice the user ignored is kept while it cannot be known
+        yet whether its cause is over, so that it does not come back as a new one."""
         entity = self._expiry_entity
         key = None
+        undecided = False  # not known yet: Home Assistant is starting, too few checks, or no readings at present
         if entity:
             state = self.hass.states.get(entity)
             expiry, form = parse_expiry(state) if state is not None else (None, "missing")
             self._expiry_unrecognized = self._expiry_unrecognized + 1 if form == "unrecognized" else 0
+            past = expiry is not None and (dt_util.utcnow() - expiry).total_seconds() > self.EXPIRY_PAST_SECONDS
             if state is None:
                 key = "expiry_entity_missing" if self._watch_source else None
+                undecided = key is None
             elif self._expiry_unrecognized >= self.EXPIRY_UNRECOGNIZED_CHECKS:
                 key = "expiry_entity_unrecognized"
-            elif (
-                expiry is not None
-                and (dt_util.utcnow() - expiry).total_seconds() > self.EXPIRY_PAST_SECONDS
-                and not self.no_current_data
-            ):
+            elif past and not self.no_current_data:
                 key = "expiry_entity_past"
+            else:
+                undecided = past or form in ("unrecognized", "unavailable")
         if key is None:
+            if undecided and self._issue_ignored(EXPIRY_ISSUE_ID):
+                return
             ir.async_delete_issue(self.hass, DOMAIN, EXPIRY_ISSUE_ID)
             return
         placeholders = {"entity": entity}

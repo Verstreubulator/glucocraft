@@ -98,8 +98,8 @@ target and neutral gray without one. The button **Show All Statistics** opens th
 to 180 days) with their consensus targets and sources, the comparison table (the last 4 weeks compared with 9–13 and
 22–26 weeks ago: the differences and the direction, higher, lower or no change) and seven further charts over time
 (very high, mean, standard deviation, CV, GMI, GRI, and lowest and highest together). The GRI is shown for periods of
-14 days or more: the 6-hour, 24-hour and 7-day statistics and the 7-day dots of its chart show none. The section is
-closed until it is opened; the browser remembers the choice for each page.
+14 days or more with at least 70% sensor active, as the GMI: the 6-hour, 24-hour and 7-day statistics and the 7-day
+dots of its chart show none. The section is closed until it is opened; the browser remembers the choice for each page.
 
 **Custom Ranges.** The same structure, calculated with the ranges and goals in the settings; it exists only while the
 optional feature *Custom ranges and goals* is on. The headline gives the 14-day time in range with ✓ / ✗ at the

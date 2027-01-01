@@ -177,9 +177,8 @@ def test_the_today_table_shows_the_gri_components_and_the_units():
     row = html[html.index("Glycemia Risk Index (GRI)") :].split("</tr>")[0]
     assert row.count(">---<") == 3 and ">25<" in row  # 6 hours, 24 hours and 7 days: ---
     assert (
-        "No consensus target. GRI is shown for periods of 14 days or more; shorter periods show ---. Unlike GMI, it is "
-        "also shown with less than 70% sensor active. This method is a GlucoCraft rule. The CGM Report shows the GRI "
-        "with its zone." in html
+        "No consensus target. GRI is shown for periods of 14 days or more with at least 70% sensor active, as GMI; "
+        "other periods show ---. This method is a GlucoCraft rule. The CGM Report shows the GRI with its zone." in html
     )
     for label in ("Glucose Management Indicator (GMI)", "Mean Glucose (mg/dL)", "Time in Range (70–180 mg/dL)"):
         assert label in html, label
@@ -214,6 +213,7 @@ def _settings_status(attrs: dict) -> str:
         process.stdout.write("\\u0001" + JSON.stringify(v.sections[1].cards[1].content));
     """)
     env = jinja2.Environment(undefined=jinja2.ChainableUndefined)
+    env.filters["regex_replace"] = lambda value, find="", replace="": re.sub(find, replace, str(value))
     return env.from_string(node_json(script)).render(
         states={"sensor": {"glucocraft_configuration": {"attributes": {**_BASE_ATTRS, **attrs}}}},
         is_state=lambda entity, state: False,

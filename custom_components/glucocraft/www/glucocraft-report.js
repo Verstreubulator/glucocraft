@@ -15,7 +15,7 @@
  * include_research_appendix; off by default), the same as the PDF (report_pdf.py). Every section has the PDF's layout:
  * a caption line with the rule and its source, the data, and Notes with the cited context that explains it.
  */
-const GCREPORT_VERSION = "0.0.3";
+const GCREPORT_VERSION = "0.0.4";
 // The language catalogues (glucocraft-i18n.js, served next to this file): every text comes from them, in Home
 // Assistant's language with English as the fallback. The card waits for gcI18nLoad before its first render.
 const GC_I18N_AREAS = ["frontend", "report"];
@@ -29,8 +29,8 @@ const gcT = (key, params) => globalThis.glucocraftI18n.t(key, params);
 const GC_SHARED = globalThis.glucocraftShared ? Promise.resolve() : import(new URL("./glucocraft-shared.js", import.meta.url).href);
 await GC_SHARED;
 const { settings: GC, round, nf, dtx, gU, gD, gF, p2, clock, hour, esc, unesc, gcSpeakNumber, gcSpeak, gcSpeakLimit,
-  gcSpeakText, gcRender, css: GC_CSS, MGDL_PER_MMOLL, ZONE_DEFAULT, GC_CONS_GOAL, gcFit, gcNavigate,
-  gcPlainClick, gcAxisText } = globalThis.glucocraftShared;
+  gcSpeakText, gcRender, css: GC_CSS, MGDL_PER_MMOLL, ZONE_DEFAULT, GC_CONS_GOAL, gcFit, gcNotLoaded,
+  gcAxisText, setTimeZone, zoneParts } = globalThis.glucocraftShared;
 // The disclaimer (the catalogue's disclaimer.text, its first sentence in bold) stands once, in About This Report, as in
 // the PDF; the last section, License, has the license notice.
 
@@ -44,8 +44,8 @@ const { settings: GC, round, nf, dtx, gU, gD, gF, p2, clock, hour, esc, unesc, g
 const rCtxT = (key, params) => rCtx(gcT(key, params));
 // the two sections of the ADA Standards of Care that the cited context names ({ada_a}, {ada_b}): author-date
 // citations, not translated
-const RADA = { ada_a: "American Diabetes Association Professional Practice Committee for Diabetes, 2026a",
-  ada_b: "American Diabetes Association Professional Practice Committee for Diabetes, 2026b" };
+const RADA = { ada_a: "American Diabetes Association Professional Practice Committee for Diabetes, 2027a",
+  ada_b: "American Diabetes Association Professional Practice Committee for Diabetes, 2027b" };
 // A link to a section of the Documentation page of GlucoCraft's dashboard: a real link with its address (Tab reaches
 // it, and it can be opened in a new tab); the click handler of draw() opens it in the dashboard. The dashboard's path
 // is fixed (strategy_dashboard.URL_PATH), so the link also works when this card is placed on another dashboard; the
@@ -54,7 +54,7 @@ const RADA = { ada_a: "American Diabetes Association Professional Practice Commi
 // sets its own before it draws, so that two cards with different paths each link to their own).
 let RT_BASE = "/glucocraft-home";
 const rDocUrl = (section) => `${RT_BASE}/documentation#${section}`;
-const rDocLink = (act, key) => `<a class="lnk" href="${esc(rDocUrl(act))}" data-act="${act}">${gcT(key)}</a>`;
+const rDocLink = (act, key) => `<a class="lnk" href="${esc(rDocUrl(act))}">${gcT(key)}</a>`;
 // the sensor-active label, wherever the percentage is shown alone (its explanation is shown once, under Data Quality)
 const rSA = () => gcT("report.sensor_active.label");
 // the report options (shared names, services.yaml): the option and the keys of its label and its description; the
@@ -248,18 +248,33 @@ const rLimitLabels = (runs, slots, minGap) => {
 
 // The note on LO / HI readings, and the line drawing of the daily profiles. The data gaps of the profiles come from
 // the report data (daily_breaks), calculated by GlucoCraft with the one gap rule (gaps.py).
-// a line through 10-minute means; brk(a, b) = true where the line breaks between bins a < b; pred = which bins belong
-// to the line (a bin with a value outside pred ends it)
-const rLine = (vals, sx, sy, brk, pred = () => true) => {
-  let d = "", last = -1;
-  vals.forEach((v, i) => {
-    if (v === null || v === undefined) return;
-    if (!pred(v)) { last = -1; return; }
-    d += `${last >= 0 && !brk(last, i) ? "L" : "M"}${sx(i).toFixed(1)},${sy(v).toFixed(1)}`;
-    last = i;
+// the runs of consecutive bins of a curve that have a value, as lists of their indices (report_pdf._runs); breaks: the
+// bins before which a run also ends (a data gap between two bins that both have a value); pred: which values belong to
+// the curve
+const rRuns = (vals, breaks = new Set(), pred = () => true) => {
+  const runs = [];
+  let on = false;
+  (vals || []).forEach((v, i) => {
+    if (v === null || v === undefined || !pred(v)) { on = false; return; }
+    if (on && !breaks.has(i)) runs.at(-1).push(i); else runs.push([i]);
+    on = true;
   });
-  return d;
+  return runs;
 };
+// the points "x,y" of one run, each in the middle of its bin (sx(i)); of a bin alone, two points `half` to each side of
+// its middle, inside the chart, so that a value between two gaps is seen (report_pdf._run_points)
+const rRunPoints = (run, vals, sx, sy, half) => {
+  const pt = (x, i) => `${x.toFixed(1)},${sy(vals[i]).toFixed(1)}`, i = run[0];
+  return run.length > 1 ? run.map((k) => pt(sx(k), k))
+    : [pt(Math.max(sx(i) - half, sx(-0.5)), i), pt(Math.min(sx(i) + half, sx(vals.length - 0.5)), i)];
+};
+// the path of a line through each run
+const rLine = (runs, vals, sx, sy, half) => runs
+  .map((run) => `M${rRunPoints(run, vals, sx, sy, half).join("L")}`).join("");
+// the path of the area between a lower and an upper line: one closed shape per run, so that the area is interrupted
+// where the line is
+const rBand = (runs, lower, upper, sx, sy, half) => runs.map((run) => `M${[...rRunPoints(run, upper, sx, sy, half),
+  ...rRunPoints(run, lower, sx, sy, half).reverse()].join("L")}Z`).join("");
 // The readings at the sensor's limit with their time: ["LO 1 (5 minutes)", ...], the PDF's text (report_pdf._limit_parts)
 const rLimitParts = (lr, ls) => [["low", +(lr?.low) || 0, +(ls?.low) || 0], ["high", +(lr?.high) || 0, +(ls?.high) || 0]]
   .filter(([, n]) => n).map(([k, n, sec]) => gcT("report.limit_part", { limit: gcT(`report.limit.${k}`), count: n, duration: rDurW(Math.ceil(sec / 60)) }));
@@ -389,6 +404,21 @@ const GCR_STYLE = `<style>
                  color: var(--secondary-text-color); } .notes p { margin: 4px 0; } .notes .h3 { font-size: 14px; margin: 4px 0 2px; }
       </style>`;
 
+// The report data against the present (GlucoCraftReport.outdated). Home Assistant keeps a page that was opened, so the
+// page loads its data again itself when they no longer match.
+// the settings that the report data and the Configuration sensor both carry (coordinator.configuration)
+const R_SETTINGS = ["unit", "decimal_separator", "a1c_unit", "time_format", "date_format", "first_weekday"];
+const R_CHECK_MS = 60e3;        // how often the open page compares them, and retries a load that failed
+const R_DAY_GRACE_MS = 300e3;   // a new day counts from 5 minutes after midnight: this device's clock can be ahead
+const R_RETRY_MAX = 60;         // the longest wait, in checks, between two retries while the server answers with errors
+const R_AGAIN = 30;             // the wait, in checks, until a report that came but is still outdated is asked for again
+const R_ENTRY_IDLE_MS = 300e3;  // a laboratory entry without a key press for so long no longer holds back a load
+// the last full day in Home Assistant's time zone, "YYYY-MM-DD": the day a new report ends with
+const rLastDay = () => {
+  const { y, mo, d } = zoneParts(Date.now() - R_DAY_GRACE_MS);
+  return new Date(Date.UTC(y, mo, d - 1)).toISOString().slice(0, 10);
+};
+
 /** The CGM Report page (custom:glucocraft-report): loads the report data and draws every section of the report. */
 class GlucoCraftReport extends HTMLElement {
   setConfig(config) {
@@ -413,8 +443,10 @@ class GlucoCraftReport extends HTMLElement {
   }
   set hass(hass) {
     this._hass = hass;
+    setTimeZone(hass.config?.time_zone);   // the days of rLastDay
     // the language catalogues first (also after a change of the language): nothing is drawn before they are loaded
     if (!gcI18nReady(hass)) {
+      gcNotLoaded(this.shadowRoot, GC_I18N_AREAS);
       if (!this._i18nWait) this._i18nWait = gcI18nLoad(hass).then(() => { this._i18nWait = null; this.hass = this._hass; });
       return;
     }
@@ -425,6 +457,32 @@ class GlucoCraftReport extends HTMLElement {
     const sig = this.intlSig();   // a changed setting or language: drawn again
     if (this._intlSig !== undefined && sig !== this._intlSig && this._data) this.draw();
     this._intlSig = sig;
+    this.refresh();
+  }
+  // What a load depends on besides the user's choices: the day and the settings. The attributes are absent while
+  // GlucoCraft reloads.
+  asked() { const c = this.cfgA(); return JSON.stringify([rLastDay(), ...R_SETTINGS.map((k) => c[k] ?? null)]); }
+  // true when the loaded report ends before the last full day or was made with other settings than those in use now
+  outdated() {
+    const d = this._data, c = this.cfgA();
+    return !!d && (d.standard?.period_end < rLastDay()
+      || R_SETTINGS.some((k) => (c[k] ?? d[k]) !== (d[k] ?? c[k])));   // one that either lacks says nothing
+  }
+  // true while someone fills in the laboratory entry: a new drawing would interrupt it
+  entering() {
+    return ["labdate", "laba1c", "labunit"].includes(this.shadowRoot.activeElement?.getAttribute("id"))
+      && Date.now() - (this._entryAt || 0) < R_ENTRY_IDLE_MS;
+  }
+  /**
+   * Load the report again, with the period and the options chosen, when its data are outdated or when the last load
+   * failed and its retry is due. Each day and set of settings is asked for once, and again only after R_AGAIN checks,
+   * so that a device with a wrong clock or an answer that still differs starts no loop; a failed load is retried by
+   * the checks (tick: one more check).
+   */
+  refresh(tick = false) {
+    if (!this._started || this.entering()) return;
+    const retry = tick && !this._loading && this._retryIn > 0 && --this._retryIn === 0;
+    if (retry || (this.outdated() && this.asked() !== this._asked)) this.load(true);
   }
   // a setting the page is drawn with: the report data's first (the backend adds them), else the configuration sensor's
   pick(k) {
@@ -458,8 +516,12 @@ class GlucoCraftReport extends HTMLElement {
       });
     }
     this._ro?.observe(this);
+    clearInterval(this._tick);
+    this._tick = setInterval(() => this.refresh(true), R_CHECK_MS);
+    if (this._retryIn > 0) this._retryIn = 1;   // the page opened again: a load that failed is retried now
+    this.refresh(true);
   }
-  disconnectedCallback() { this._ro?.disconnect(); }
+  disconnectedCallback() { this._ro?.disconnect(); clearInterval(this._tick); }
   // the content box of ha-card: its clientWidth (inside its border) less its 16 px padding on each side; before the
   // card is drawn, the element's width less the card's default 1 px border on each side
   contentWidth() {
@@ -475,29 +537,47 @@ class GlucoCraftReport extends HTMLElement {
     return Math.floor((cw - 10 * (cols - 1)) / cols);
   }
 
-  /** Fetch the report data for the chosen period and options, then draw the page. */
-  async load() {
+  /**
+   * Fetch the report data for the chosen period and options, then draw the page. again: refresh() asks, not the user;
+   * the report shown stays until the new one is there.
+   */
+  async load(again = false) {
     const seq = (this._seq = (this._seq || 0) + 1);   // only the latest request may set the page
     this._loading = true;
-    this.draw();
-    let data = null, error = "";
+    this._asked = this.asked();
+    this._retryIn = 0;
+    if (!again) { this._failed = 0; this.draw(); }
+    let data = null, error = "", wait = 0;   // wait: the checks until a retry, 0 for none
     try {
       const r = await this._hass.fetchWithAuth(`/api/glucocraft/report?days=${this._days}&full=${this._full ? 1 : 0}${this.optQuery()}`, { cache: "no-cache" });
       if (!r.ok) {
         // a refusal (400) carries its own text, shown as it is: a report period that does not exist, an appendix
         // that is not available; any other failure is named with its status
         const text = r.status === 400 ? await r.text().catch(() => "") : "";
-        throw Object.assign(new Error(text || `HTTP ${r.status}`), { refused: !!text });
+        throw Object.assign(new Error(text || `HTTP ${r.status}`), { refused: !!text, status: r.status });
       }
       data = await r.json();
     } catch (e) {
-      error = e.refused ? e.message : gcT("report_page.status.load_failed", { error: e.message });
+      // Home Assistant's fetchWithAuth renews the sign-in first: refused, it throws a number, and when the server
+      // could not answer, an Error without a status
+      const renewal = e instanceof Error && !(e instanceof TypeError) && e.status === undefined;
+      error = e.refused ? e.message : gcT("report_page.status.load_failed", { error: e.message ?? "HTTP 401" });
+      // no connection (fetch rejects with a TypeError): retried at every check. An error of the server, also at the
+      // renewal, or 404 while GlucoCraft reloads: after 1, 2, 4 ... checks. Any other answer (a refusal, no
+      // permission) would not change
+      if (e instanceof TypeError) wait = 1;
+      else if (renewal || e.status === 404 || e.status >= 500) wait = Math.min(2 ** this._failed++, R_RETRY_MAX);
     }
     if (seq !== this._seq) return;                    // a period chosen since: its own request draws the page
-    if (data) this._data = data;
-    this._error = error;
-    this._alert = error;
     this._loading = false;
+    // a laboratory entry begun meanwhile is not interrupted: asked again at the first check after it
+    if (again && this.entering()) { this._retryIn = 1; return; }
+    // a device whose clock is ahead asks before Home Assistant's day has ended: asked again later
+    if (data) { this._data = data; this._failed = 0; if (this.outdated()) wait = R_AGAIN; }
+    // another message (a print that failed) is replaced only by an error, or when the user chose the report
+    if (error || !again || this._alert === this._error) this._alert = error;
+    this._error = error;
+    this._retryIn = wait;
     this.draw();
   }
 
@@ -601,20 +681,18 @@ class GlucoCraftReport extends HTMLElement {
     const [lo, hi] = gcFit(Math.min(...all), Math.max(...all), R_MIN_SPREAD);
     const W = this.chartW(), X = 40, w = W - X - 44;
     const sy = (v) => 10 + (hi - v) / (hi - lo) * h, sx = (i) => X + (i / 4 + 0.125) / 24 * w;
-    let s = `<rect x="${X}" y="${sy(Math.min(RZ.high, hi))}" width="${w}" height="${Math.max(0, sy(Math.max(RZ.low, lo)) - sy(Math.min(RZ.high, hi)))}" fill="var(--gcr-band)"/>`;
-    const band = (a, b) => {
-      const up = [], dn = [];
-      for (let i = 0; i < 96; i++) { if (p[b]?.[i] !== null && p[b]?.[i] !== undefined) up.push(`${sx(i)},${sy(p[b][i])}`); }
-      for (let i = 95; i >= 0; i--) { if (p[a]?.[i] !== null && p[a]?.[i] !== undefined) dn.push(`${sx(i)},${sy(p[a][i])}`); }
-      return up.length > 1 && dn.length > 1 ? `M${up.join("L")}L${dn.join("L")}Z` : "";
-    };
+    // the light background of 70 to 180 mg/dL, under the grid
+    const top = sy(Math.min(RZ.high, hi)), backH = Math.max(0, sy(Math.max(RZ.low, lo)) - top);
+    const back = `<rect x="${X}" y="${top}" width="${w}" height="${backH}" fill="var(--gcr-band)"/>`;
+    let s = "";
     const clip = (id, z0, z1) => `<clipPath id="${id}"><rect x="${X}" y="${sy(Math.min(z1, hi))}" width="${w}" height="${Math.max(0, sy(Math.max(z0, lo)) - sy(Math.min(z1, hi)))}"/></clipPath>`;
     let defs = "";
     const uid = Math.random().toString(36).slice(2, 8);
     rZones().forEach(([z0, z1, k]) => { defs += clip(`c${uid}${k}`, z0, z1); });
-    const outer = band("p5", "p95"), inner = band("p25", "p75");
-    let med = "";
-    { let d = "", on = false; for (let i = 0; i < 96; i++) { const v = p.p50?.[i]; if (v === null || v === undefined) { on = false; continue; } d += `${on ? "L" : "M"}${sx(i)},${sy(v)}`; on = true; } med = d; }
+    // a 15-minute bin has all five percentiles or none; a bin alone is drawn over its 15 minutes
+    const bins = rRuns(p.p50), half = w / 96 / 2;
+    const outer = rBand(bins, p.p5, p.p95, sx, sy, half), inner = rBand(bins, p.p25, p.p75, sx, sy, half);
+    const med = rLine(bins, p.p50, sx, sy, half);
     rZones().forEach(([, , k]) => {
       s += `<g clip-path="url(#c${uid}${k})"><path d="${outer}" fill="${RC[k]}" fill-opacity="0.32"/><path d="${inner}" fill="${RC[k]}" fill-opacity="0.7"/>` +
         `<path d="${med}" fill="none" stroke="${RC[k]}" stroke-width="3"/></g>`;
@@ -649,7 +727,7 @@ class GlucoCraftReport extends HTMLElement {
     labels += rLimitMarks(runs, X, w, 10 + h, 10, 96) + rLimitLabels(runs, 96, 24 / w).map(([f, kind]) =>
       `<text class="lim" x="${(X + 1 + f * w).toFixed(1)}" y="${kind === "low" ? 10 + h - 6 : 10 + 3.2 + 14}">${gcT(kind === "low" ? "report.limit.low" : "report.limit.high")}</text>`).join("");
     return `<h3 class="h3">${esc(title)}</h3>${caption ? rCap(rL(gcT("report.profile.caption", { lines: gcT("report.profile.lines") }))) : ""}` +
-      `<svg class="chart" viewBox="0 0 ${W} ${h + 36}" role="img" aria-label="${esc([this.agpSaid(p, title), rAltLimits(runs)].filter(Boolean).join(" "))}"><defs>${defs}</defs>${grid}${s}` +
+      `<svg class="chart" viewBox="0 0 ${W} ${h + 36}" role="img" aria-label="${esc([this.agpSaid(p, title), rAltLimits(runs)].filter(Boolean).join(" "))}"><defs>${defs}</defs>${back}${grid}${s}` +
       `<rect x="${X}" y="10" width="${w}" height="${h}" fill="none" stroke="var(--gcr-fg2)"/>${labels}</svg>`;
   }
 
@@ -684,9 +762,9 @@ class GlucoCraftReport extends HTMLElement {
     const said = r.daily_said || [];   // each day in words ("Wednesday, October 14"), for its description
     const cell = (vals, lab, k) => {
       const before = new Set(breaks[k] || []);
-      const brk = (a, b) => b - a > 1 || before.has(b);
       const W = 100, H = 60, sy = (v) => (hi - Math.min(Math.max(v, lo), hi)) / (hi - lo) * H, sx = (i) => (i + 0.5) / 144 * W;
-      const path = rLine(vals, sx, sy, brk), hiP = rLine(vals, sx, sy, brk, (v) => v > RZ.high), loP = rLine(vals, sx, sy, brk, (v) => v < RZ.low);
+      const line = (pred) => rLine(rRuns(vals, before, pred), vals, sx, sy, 1);
+      const path = line(), hiP = line((v) => v > RZ.high), loP = line((v) => v < RZ.low);
       // each day's chart described in one sentence: the lowest and highest 10-minute mean of the day
       const got = vals.filter((v) => v !== null && v !== undefined);
       const runs = limits[k] || [];
@@ -906,7 +984,7 @@ class GlucoCraftReport extends HTMLElement {
     const empty = (r) => !r || (r.tir === null && !(r.days_with_data));
     if (d && this._bodyData === d && this._bodyKey === bodyKey) return this._body;
     if (this._loading && !d) return `<div class="sub">${gcT("report_page.status.loading")}</div>`;
-    if (this._error) return "";   // the error is the page's alert message (below the controls)
+    if (this._error && !d) return "";   // the error is the page's alert message (below the controls)
     if (d && empty(s) && empty(d.period)) return `<div class="warn">${gcT("report_page.no_data")}</div>`;
     if (!d) return "";
     // the 14-day page (its Notes after its glucose profile), then the sections of the PDF in its order, each with
@@ -929,7 +1007,7 @@ class GlucoCraftReport extends HTMLElement {
       el.onchange = () => { this._opts[el.dataset.opt] = !!el.checked; this._data = null; this.load(); };
     });
     root.querySelectorAll("[data-act]").forEach((el) => {
-      el.onclick = (e) => {
+      el.onclick = () => {
         const [a, v] = el.dataset.act.split(":");
         if (a === "days") { this._days = Number(v); this._data = null; this.load(); }
         else if (a === "full") { this._full = v === "1"; this._data = null; this.load(); }
@@ -937,11 +1015,6 @@ class GlucoCraftReport extends HTMLElement {
         else if (a === "two") { this._two = v === "1"; this.draw(); }
         else if (a === "pdf") this.pdf();
         else if (a === "print") this.print();
-        else if (a === "references" || a === "colors") {   // the Documentation page of this dashboard, at that section
-          if (!gcPlainClick(e)) return;   // the browser opens the link itself
-          e.preventDefault();
-          gcNavigate(el.getAttribute("href"));   // the link's own address: this card's Documentation path
-        }
         else if (a === "labdel") { if (confirm(gcT("report_page.status.lab_remove_confirm", { date: v }))) this.lab("remove_lab_a1c", v); }
         else if (a === "labadd") {
           const date = root.getElementById("labdate").value, entered = root.getElementById("laba1c").value;
@@ -958,12 +1031,17 @@ class GlucoCraftReport extends HTMLElement {
         }
       };
     });
-    // the unit of the laboratory A1C: the entry is drawn again with that unit's limits, keeping what was typed
+    // the laboratory entry: what was typed is kept with every key, so that no new drawing of the page loses it; with a
+    // new unit the entry is drawn again with that unit's limits
+    const date = root.getElementById("labdate"), a1c = root.getElementById("laba1c");
     const unitSel = root.getElementById("labunit");
     if (unitSel) {
+      const busy = () => { this._entryAt = Date.now(); };
+      date.onfocus = a1c.onfocus = unitSel.onfocus = busy;
+      date.oninput = a1c.oninput = () => { busy(); this._lab = { ...this._lab, date: date.value, a1c: a1c.value }; };
       unitSel.onchange = () => {
-        this._lab = { date: root.getElementById("labdate").value, a1c: root.getElementById("laba1c").value,
-          unit: unitSel.value, invalid: [] };
+        busy();
+        this._lab = { date: date.value, a1c: a1c.value, unit: unitSel.value, invalid: [] };
         this.draw();
       };
     }

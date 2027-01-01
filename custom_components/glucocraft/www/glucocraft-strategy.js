@@ -9,7 +9,7 @@
  *   custom:glucocraft-markdown   the text card of the pages (About This Page, the Maintenance and Settings Status
  *                                texts): Markdown, with Jinja templates rendered by Home Assistant
  */
-const GC_STRATEGY_VERSION = "0.0.2";
+const GC_STRATEGY_VERSION = "0.0.3";
 // The language catalogues (glucocraft-i18n.js, served next to this file): every text comes from them, in Home
 // Assistant's language with English as the fallback. The card waits for gcI18nLoad before its first render.
 const GC_I18N_AREAS = ["frontend"];
@@ -23,13 +23,13 @@ const gcT = (key, params) => globalThis.glucocraftI18n.t(key, params);
 const GC_SHARED = globalThis.glucocraftShared ? Promise.resolve() : import(new URL("./glucocraft-shared.js", import.meta.url).href);
 await GC_SHARED;
 // dtx writes the decimal separator in fixed texts ("3.9" -> "3,9"); generate() sets the separator from the configuration
-// sensor (applyRegional) when the dashboard is built. Not used in templates (their numbers are code): they use the
-// macros in GJ.
+// sensor (applyRegional) when the dashboard is built. The numbers of a template's code keep their point (dtxText); a
+// value that a template calculates takes the separator from the macros in GJ.
 // STALE_DEFAULT_MIN, RETENTION_DAYS: the no-current-data limit (minutes) and the days of history kept, shown while the
 // configuration sensor has no attributes (GlucoCraft reloading). state_attr returns None for a missing attribute, so
 // the templates use default(value, true), which replaces None too
 const { settings: GC, applyRegional, MGDL_PER_MMOLL, esc, unesc, gcRender, css: GC_CSS, gcSpeakText,
-  gcNavigate, gcPlainClick, STALE_DEFAULT_MIN, RETENTION_DAYS, dtx } = globalThis.glucocraftShared;
+  STALE_DEFAULT_MIN, RETENTION_DAYS, dtx } = globalThis.glucocraftShared;
 
 // Glucose in the display unit inside a Jinja template; the template must set `c` (the configuration attributes) first.
 // gv(v): a value or limit stored in mg/dL (a limit entered in mmol/L is stored with one decimal, 8.9 mmol/L = 160.3
@@ -41,7 +41,7 @@ const { settings: GC, applyRegional, MGDL_PER_MMOLL, esc, unesc, gcRender, css: 
 // 2018). Its numbers are a copy of glucocraft-shared.js GMI: a template is code that Home Assistant runs, and cannot
 // read them from there.
 const GJ = "{%- set gmm = (c.unit | default('mg/dL')) == 'mmol/L' -%}" +
-  "{%- set gds = ',' if c.decimal_separator == ',' else '.' -%}{%- set gau = c.a1c_unit | default('percent', true) -%}" +
+  "{%- set gds = ',' if (c.decimal_separator | default('.')) == ',' else '.' -%}{%- set gau = c.a1c_unit | default('percent', true) -%}" +
   "{%- set gcm = {54: 3.0, 70: 3.9, 140: 7.8, 180: 10.0, 250: 13.9} -%}" +
   "{%- macro gv(v) -%}{%- if not gmm -%}{{ ((v | float(0)) + 0.5 + 1e-9) | round(0, 'floor') | int }}" +
   "{%- elif (v | float(0)) == (v | int(0)) and (v | int(0)) in gcm -%}{{ (gcm[v | int(0)] | string) | replace('.', gds) }}" +
@@ -58,10 +58,10 @@ const GJ = "{%- set gmm = (c.unit | default('mg/dL')) == 'mmol/L' -%}" +
 
 // the address of the Documentation page (set by generate() for the dashboard's own path)
 let DOCS_LINK = "documentation";
-// The citation labels of the ADA Standards of Care, Section 6 = 2026a, Section 7 = 2026b (both in Documentation >
+// The citation labels of the ADA Standards of Care, Section 6 = 2027a, Section 7 = 2027b (both in Documentation >
 // References): author names, not translated; the cited-context texts take them as {ada_a} / {ada_b}.
-const ADA_A = "American Diabetes Association Professional Practice Committee for Diabetes, 2026a";
-const ADA_B = "American Diabetes Association Professional Practice Committee for Diabetes, 2026b";
+const ADA_A = "American Diabetes Association Professional Practice Committee for Diabetes, 2027a";
+const ADA_B = "American Diabetes Association Professional Practice Committee for Diabetes, 2027b";
 const CFG = "sensor.glucocraft_configuration";
 // the Last reading time sensor: the newest reading's time, with the reading count and each source's newest measurement
 const LAST = "sensor.glucocraft_last_reading_time";
@@ -78,6 +78,11 @@ const jexpr = (text, exprs) => text.split(/(\{\w+\})/).filter(Boolean)
 const jif = (cond, yes, no) => `{{ ${jstr(yes)} if ${cond} else ${jstr(no)} }}`;
 const jdict = (texts) => `{${Object.entries(texts).map(([k, v]) => `'${k}': ${jstr(v)}`).join(", ")}}`;
 const jlist = (texts) => `[${texts.map(jstr).join(", ")}]`;
+// a fixed text with the decimal separator in use (dtx), but for its Jinja code: a number in code keeps its point
+const dtxText = (text) => text.split(/(\{\{.*?\}\}|\{%.*?%\})/s).map((p, i) => (i % 2 ? p : dtx(p))).join("");
+// a name from outside GlucoCraft (a source, an attribute, a panel) as a Jinja expression for a Markdown text: each of its
+// characters that Markdown would read as a mark is written with a backslash (mdHtml), so that the name is shown as it is
+const jname = (expr) => `(${expr}) | string | regex_replace(${jstr("([\\\\`*|\\[\\]])")}, ${jstr("\\\\\\1")})`;
 const jpairs = (texts) => `[${Object.entries(texts).map(([k, v]) => `['${k}', ${jstr(v)}]`).join(", ")}]`;
 
 // ---------------------------------------------------------------- cited context: the sentences that explain a target,
@@ -127,7 +132,7 @@ const md = (content, names) => ({ type: "custom:glucocraft-markdown", content, .
 // About This Page: the page's text, then further list items (raw: not given the decimal separator, e.g. a DOI) and the
 // References item, with its link to Documentation > References
 const how = (text, ...raw) => section([heading(gcT("strategy.about.title"), "mdi:information-outline"),
-  md(dtx(text) + [...raw, gcT("strategy.about.references", { url: `${DOCS_LINK}#references` })].map((item) => `\n- ${item}`).join(""))]);
+  md(dtxText(text) + [...raw, gcT("strategy.about.references", { url: `${DOCS_LINK}#references` })].map((item) => `\n- ${item}`).join(""))]);
 // the disclaimer line of every page footer, with its link to the full disclaimer in the Documentation
 const disclaimerLine = () => gcT("strategy.footer.disclaimer", { url: `${DOCS_LINK}#disclaimer` });
 // the AGPL-3.0-only legal notice in every footer (the "appropriate legal notices" of AGPLv3 section 5(d)), linking to
@@ -166,13 +171,14 @@ const texts = (keys) => Object.fromEntries(Object.entries(keys).map(([k, key]) =
 // their scope and a scroll region that the keyboard reaches and that is named by the table.
 // The Markdown of the page texts: paragraphs (an empty line between them; a single line break is kept), lists ("- ",
 // "1. "), tables ("| a | b |" with the line "|---|---|" under the header row), **bold**, *italic*, `code` and
-// [text](address). Anything else is text: the whole text is escaped first, so that a name from the configuration (a
-// source, a panel) is never read as markup.
+// [text](address). A backslash before one of these marks shows it as a character (jname writes the names so). Anything
+// else is text: the whole text is escaped first, so that a name from the configuration (a source, a panel) is never
+// read as markup.
 const MD_TEMPLATE = /\{\{|\{%|\{#/;   // a Jinja template: rendered by Home Assistant
 const MD_ROW = /^\s*\|/, MD_RULE = /^\s*\|?\s*:?-{3,}/, MD_ITEM = /^\s*(?:([-*])|\d+\.)\s+(.*)$/;
-// a link: an address inside the dashboard ("/...") opens its page without reloading (data-nav), an https address opens
+// a link: an address inside the dashboard ("/...") opens its page without reloading (Home Assistant), an https address opens
 // in a new tab and says so to screen readers (WCAG technique G201), any other address is shown as text only
-const mdLink = (text, url) => (/^\/(?!\/)/.test(url) ? `<a href="${url}" data-nav="${url}">${text}</a>`
+const mdLink = (text, url) => (/^\/(?!\/)/.test(url) ? `<a href="${url}">${text}</a>`
   : /^https?:\/\//.test(url)
     ? `<a href="${url}" target="_blank" rel="noopener">${text}<span class="sr"> ${esc(gcT("ui.link.new_tab"))}</span></a>`
     : text);
@@ -207,9 +213,14 @@ const mdSpoken = (html) => {
     return said === shown ? part : `<span aria-hidden="true">${part}</span><span class="sr">${esc(said)}</span>`;
   }).join("");
 };
+// a mark after a backslash, held as a private-use character (\uE100 + its code) while the marks are read, then put back.
+// Only these six come back (* [ \ ] ` |): the text is already escaped then, so any other character of that range that a
+// name holds stays as it is and never becomes "<" or another character of HTML
+const mdHold = (text) => text.replace(/\\([\\`*|[\]])/g, (m, c) => String.fromCharCode(0xE100 + c.charCodeAt(0)));
+const mdPutBack = (html) => html.replace(/[\uE12A\uE15B-\uE15D\uE160\uE17C]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xE100));
 /** Return the HTML of a Markdown text; names: the name of each table, in order (else its header row). */
 const mdHtml = (text, names = []) => {
-  const lines = String(text).replace(/\r\n?/g, "\n").split("\n"), cells = (row) => row.trim().replace(/^\|/, "")
+  const lines = mdHold(String(text)).replace(/\r\n?/g, "\n").split("\n"), cells = (row) => row.trim().replace(/^\|/, "")
     .replace(/\|$/, "").split("|").map((c) => c.trim());
   let out = "", para = [], list = null, items = [], tables = 0;
   const endPara = () => { if (para.length) out += `<p>${para.map(mdInline).join("<br>")}</p>`; para = []; };
@@ -237,7 +248,7 @@ const mdHtml = (text, names = []) => {
     else para.push(line.trim());
   }
   endPara(); endList();
-  return mdSpoken(out);
+  return mdSpoken(mdPutBack(out));
 };
 
 /**
@@ -313,14 +324,7 @@ class GlucoCraftMarkdown extends HTMLElement {
         </style><ha-card lang="${globalThis.glucocraftI18n.htmlLang}"><div class="md"></div></ha-card>`;
     }
     root.querySelector("ha-card").setAttribute("lang", globalThis.glucocraftI18n.htmlLang);
-    if (!gcRender(root, mdHtml(this._text, this._cfg.tables), root.querySelector(".md"))) return;
-    root.querySelectorAll("a[data-nav]").forEach((a) => {
-      a.onclick = (e) => {
-        if (!gcPlainClick(e)) return;   // the browser opens the link itself
-        e.preventDefault();
-        gcNavigate(a.dataset.nav);
-      };
-    });
+    gcRender(root, mdHtml(this._text, this._cfg.tables), root.querySelector(".md"));
   }
   getCardSize() { return 3; }
 }
@@ -364,11 +368,11 @@ const gapMinutes = () => "(((((state_attr('" + CFG + "', 'gap_threshold_seconds'
 // the sources of the readings, as a template: the primary source by name (or the selected entity), with the second
 // source if set
 const readingSources = () => {
-  const primaryName = "{{ state_attr('" + CFG + "', 'primary_source').name if state_attr('" + CFG + "', 'primary_source') else " +
-    jstr(gcT("strategy.start.readings.selected_entity")) + " }}";
+  const primaryName = "{{ " + jname("state_attr('" + CFG + "', 'primary_source').name") + " if state_attr('" + CFG +
+    "', 'primary_source') else " + jstr(gcT("strategy.start.readings.selected_entity")) + " }}";
   return "{% if state_attr('" + CFG + "', 'secondary_source') %}" +
     gcT("strategy.start.readings.with_second_source", { primary: primaryName,
-      secondary: "{{ state_attr('" + CFG + "', 'secondary_source').name }}" }) +
+      secondary: "{{ " + jname("state_attr('" + CFG + "', 'secondary_source').name") + " }}" }) +
     "{% else %}" + gcT("strategy.start.readings.one_source", { primary: primaryName }) + "{% endif %}";
 };
 /** Return the Start page: the display card and the pages card. */
@@ -515,7 +519,7 @@ const panelTable = (panelRows) => {
     gcT("strategy.maintenance.panels.summary", { count: panelRows.length, online: "{{ ns.on | length }}",
       offline: "{{ ns.off | length }}" }) + "\n\n" + gcT("strategy.maintenance.panels.table") +
     "{% for r in ns.off + ns.on %}{% set up = states(r[2]) | float(-1) %}" +
-    "| {{ r[0] }} | {{ r[4] or '—' }} | " +
+    "| {{ " + jname("r[0]") + " }} | {{ " + jname("r[4] or '—'") + " }} | " +
     jif("is_state(r[1], 'on')", gcT("strategy.maintenance.panels.online"), gcT("strategy.maintenance.panels.offline")) +
     " | {{ '—' if up < 0 or not is_state(r[1], 'on') else (" + uptime + ") }} | " +
     "{{ r[3] or '—' }} |\n{% endfor %}\n" + gcT("strategy.maintenance.panels.uptime_note");
@@ -548,6 +552,8 @@ const sourcesText = () => {
   const expiryState = "{{ state_translated('sensor.glucocraft_sensor_expiry') }}";
   // the source in use: the mark with its word ("✓ in use"), so that a screen reader says what the mark means
   const inUse = gcT("strategy.maintenance.sources.in_use");
+  // "---" while GlucoCraft reloads and the entities have no attributes (0 readings are a count)
+  const count = "state_attr('" + LAST + "', 'reading_count')";
   return timeStampMacro() +
     "{%- set e = state_attr('sensor.glucocraft_sensor_expiry', 'expires_at') -%}" +
     "{% if state_attr('" + CFG + "', 'expiry_entity') %}{% if e %}" +
@@ -560,16 +566,17 @@ const sourcesText = () => {
     "{% set pt = state_attr('" + LAST + "', 'primary_last_measurement') %}" +
     "{% set st = state_attr('" + LAST + "', 'secondary_last_measurement') %}" +
     "\n\n" + gcT("strategy.maintenance.sources.table") +
-    "{% if p %}" + gcT("strategy.maintenance.sources.primary", { name: "{{ p.name }}", time: timeStamp("pt"),
+    "{% if p %}" + gcT("strategy.maintenance.sources.primary", { name: "{{ " + jname("p.name") + " }}", time: timeStamp("pt"),
       in_use: jif("p.in_use", inUse, "") }) + "{% endif %}" +
-    "{% if s %}" + gcT("strategy.maintenance.sources.second", { name: "{{ s.name }}", time: timeStamp("st"),
+    "{% if s %}" + gcT("strategy.maintenance.sources.second", { name: "{{ " + jname("s.name") + " }}", time: timeStamp("st"),
       in_use: jif("s.in_use", inUse, "") }) + "{% endif %}" +
     "\n" + gcT("strategy.maintenance.sources.last_reading", { time: timeStamp("states('" + LAST + "')"),
       minutes: "{{ state_attr('" + CFG + "', 'no_current_data_minutes') | default(" + STALE_DEFAULT_MIN + ", true) }}" }) +
     // (when the statistics were calculated is in the status headline above: stated once on the page)
     "\n\n" + gcT("strategy.maintenance.sources.statistics", {
-      readings: "{{ state_attr('" + LAST + "', 'reading_count') }}",
-      seconds: "{{ state_attr('" + CFG + "', 'reading_interval_seconds') or state_attr('sensor.glucocraft_active_source', 'detected_interval') }}",
+      readings: "{{ " + count + " if " + count + " is not none else '---' }}",
+      seconds: "{{ state_attr('" + CFG + "', 'reading_interval_seconds') or " +
+        "state_attr('sensor.glucocraft_active_source', 'detected_interval') or '---' }}",
       minutes: "{{ " + gapMinutes() + " }}",
       days: "{{ state_attr('" + CFG + "', 'retention_days') | default(" + RETENTION_DAYS + ", true) }}" });
 };
@@ -636,9 +643,9 @@ const settingsSourcesPart = () => {
   // a source's measurement time: recognized automatically (attribute time_attribute "auto"), or the attribute named
   // in the settings
   const timeOf = (src) => "{{ " + jstr(gcT("strategy.settings.current.time_auto")) + " if " + src + ".time_attribute == 'auto' else " +
-    jexpr(gcT("strategy.settings.current.time_attribute"), { name: src + ".time_attribute" }) + " }}";
-  const sourceP = { primary: "{{ c.primary_source.name }}", primary_time: timeOf("c.primary_source") };
-  const sourceS = { secondary: "{{ c.secondary_source.name }}", secondary_time: timeOf("c.secondary_source") };
+    jexpr(gcT("strategy.settings.current.time_attribute"), { name: jname(src + ".time_attribute") }) + " }}";
+  const sourceP = { primary: "{{ " + jname("c.primary_source.name") + " }}", primary_time: timeOf("c.primary_source") };
+  const sourceS = { secondary: "{{ " + jname("c.secondary_source.name") + " }}", secondary_time: timeOf("c.secondary_source") };
   return gcT("strategy.settings.current.sources", {
     sources: "{% if c.primary_source and c.secondary_source %}" +
       gcT("strategy.settings.current.sources_both", { ...sourceP, ...sourceS }) +
@@ -803,7 +810,7 @@ const settingsPage = ({ sub, notes, docsAt }) => sub(gcT("strategy.page.settings
   section([heading(gcT("strategy.settings.current.heading"), "mdi:cog-outline"),
     md(settingsStatusText(notes), [gcT("strategy.settings.current.table_name")])]),
   section([heading(gcT("strategy.settings.changing.heading"), "mdi:pencil-outline"), md(gcT("strategy.settings.changing.steps"))]),
-  section([heading(gcT("strategy.settings.requirements.heading"), "mdi:check-decagram-outline"), md(dtx(
+  section([heading(gcT("strategy.settings.requirements.heading"), "mdi:check-decagram-outline"), md(dtxText(
     gcT("strategy.settings.requirements.table", { ...notes, privacy_url: docsAt("privacy") })),
     [gcT("strategy.settings.requirements.heading")])]),
   how(gcT("strategy.settings.about")),
@@ -812,6 +819,9 @@ const settingsPage = ({ sub, notes, docsAt }) => sub(gcT("strategy.page.settings
 
 /** Build GlucoCraft's dashboard (strategy `custom:glucocraft`): the Start page and its sub-pages. */
 class GlucoCraftDashboardStrategy extends HTMLElement {
+  // what generate() reads from Home Assistant's registries (the wall panels of the Maintenance page): only a change of
+  // these makes Home Assistant build the dashboard again (Home Assistant 2026.7 and later; older versions ignore it)
+  static registryDependencies = ["entities", "devices"];
   /** Return the dashboard configuration (title and views) for the current Home Assistant state. */
   static async generate(config, hass) {
     await gcI18nLoad(hass);

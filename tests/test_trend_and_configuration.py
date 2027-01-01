@@ -1,10 +1,13 @@
 # License: AGPL-3.0-only (LICENSE).
 """coordinator.py: the trend arrow, the rate of change and the 5-minute change are cleared while the data are not
 current; the configuration() contract (resolved values + *_setting, no Terms record, the integration version, no
-glucose-level notification setting (a stored one is ignored))."""
+glucose-level notification setting (a stored one is ignored)). The rate of change and the 5-minute change are per the
+time between the readings averaged, so that readings a few seconds early or late, missing readings, gaps and LO / HI
+readings leave the rate of a straight line as it is."""
 
 from __future__ import annotations
 
+import random
 import time
 import types
 from datetime import UTC, datetime, timedelta
@@ -12,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from glucocraft import sensor as se
 
-from conftest import real_coordinator
+from conftest import add_reading, real_coordinator
 
 
 def settings_coordinator(tmp_path, config=None, country="US", language="en"):
@@ -133,6 +136,84 @@ def test_trend_word_from_the_stored_slope_after_a_restart(tmp_path):
     c._apply_adaptive(t)
     c.no_current_data = False
     assert_shown(c)
+
+
+# ------------------------------------------------------------------------------------------------ the rate by time
+T0 = 1_790_000_000
+
+
+def line(tmp_path, seconds, rate, limits=()):
+    """A coordinator with readings at T0 + `seconds` on a straight line of `rate` mg/dL per minute; those at `limits`
+    are HI readings. Returns it and the newest reading's time."""
+    c = real_coordinator(tmp_path)
+    for s in seconds:
+        hi = s in limits
+        add_reading(c.storage, T0 + s, 400.0 if hi else 200.0 + rate * s / 60, limit="high" if hi else None)
+    return c, T0 + max(seconds)
+
+
+EVERY_5_MINUTES = tuple(range(0, 3601, 300))
+EVERY_MINUTE = tuple(range(0, 3601, 60))
+
+
+@pytest.mark.parametrize("rate", [-1.0, 1.0, 2.5])
+@pytest.mark.parametrize(
+    "seconds, limits",
+    [
+        (EVERY_5_MINUTES, ()),
+        (EVERY_MINUTE, ()),
+        (tuple(s + (-1) ** k for k, s in enumerate(EVERY_5_MINUTES)), ()),  # one second early or late in turn
+        (tuple(s + (k * 7) % 11 - 5 for k, s in enumerate(EVERY_MINUTE)), ()),
+        (tuple(s for s in EVERY_5_MINUTES if s != 3300), ()),  # a missing reading
+        (tuple(s for s in EVERY_5_MINUTES if s not in (2400, 2700)), ()),
+        (tuple(s for s in EVERY_MINUTE if not 2700 < s < 3600), ()),  # the first reading after a gap
+        (tuple(s for s in EVERY_MINUTE if not 2100 < s < 3300), ()),
+        ((*range(0, 1501, 300), 3600), ()),  # one earlier window only, 35 minutes before
+        (EVERY_5_MINUTES, (3000, 3300)),  # readings at the sensor's limit have no value and no time
+        (EVERY_MINUTE, tuple(range(2700, 3301, 60))),
+    ],
+)
+def test_a_straight_line_has_its_own_rate_whatever_the_reading_times(tmp_path, seconds, limits, rate):
+    c, last = line(tmp_path, seconds, rate, limits)
+    _, slope, change, _, window = c._adaptive(last)
+    assert slope == pytest.approx(rate, abs=1e-9)
+    # no change without a measured reading in the window that ended 5 minutes earlier (after some of the gaps)
+    earlier = [s for s in seconds if s not in limits and 300 <= last - T0 - s < 300 + window]
+    assert change == (pytest.approx(5 * rate, abs=1e-9) if earlier else None)
+
+
+def test_a_reading_one_second_late_does_not_change_the_word_or_the_delta(tmp_path):
+    """The readings' own rate, 0.9 mg/dL per minute, is "Changing Slowly" however the seconds fall."""
+    for name, late in (("exact", 0), ("late", 1)):
+        seconds = [s + (late if s == 2700 else 0) for s in EVERY_5_MINUTES]
+        c, last = line(tmp_path / name, seconds, 0.9)
+        c._apply_adaptive(last)
+        c.no_current_data = False
+        assert c.trend_description == "Changing Slowly"
+        assert c.change_5min == pytest.approx(4.5, abs=1e-9)
+
+
+@pytest.mark.parametrize("step", [60, 300])
+@pytest.mark.parametrize("rate, cap", [(12.0, 8.0), (-12.0, -8.0)])
+def test_the_rate_is_capped_after_it_is_taken_per_minute(tmp_path, step, rate, cap):
+    seconds = [s for s in range(0, 1801, step) if s != 1500]
+    c, last = line(tmp_path, seconds, rate)
+    assert c._adaptive(last)[1] == cap
+
+
+def test_noise_gives_no_larger_error_with_readings_missing(tmp_path):
+    """Random noise of 3 mg/dL on a steady level, every fourth reading missing on average: the rate stays within the
+    middle trend category."""
+    rnd = random.Random(5)
+    for step in (60, 300):
+        c = real_coordinator(tmp_path / str(step))
+        for s in range(0, 6 * 3600, step):
+            if rnd.random() >= 0.25:
+                add_reading(c.storage, T0 + s + rnd.randint(-2, 2), round(150 + rnd.gauss(0, 3)))
+        for r in c.storage.readings:
+            ad = c._adaptive(r.timestamp)
+            if r.timestamp >= T0 + 2400 and ad[1] is not None:
+                assert abs(ad[1]) < 0.95
 
 
 # ------------------------------------------------------------------------------------------------ configuration()

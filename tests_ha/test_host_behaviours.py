@@ -11,13 +11,17 @@ Rules under test:
 - An action called while GlucoCraft is not loaded is refused with a message, not an exception of the code.
 - The diagnostics redact the source entities.
 - The HTTP views need a Home Assistant login; the wall-panel address answers HEAD without the file.
+- /api/glucocraft/binary gives the display card the full file and the recent-readings file; any other file is 404.
 - Three reloads leave the same number of event listeners as one setup.
 - An entry written by a newer GlucoCraft is not set up.
+- The log check of every test (conftest.problems) sees an error of GlucoCraft and Home Assistant's reports of a use
+  that will stop working, in the words of the Home Assistant release tested.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 
 import pytest
 from homeassistant.components.diagnostics import REDACTED
@@ -26,11 +30,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import frame
 from homeassistant.helpers.entity import EntityCategory
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from conftest import DOMAIN, SOURCE, new_reading, run_setup, save_screen, set_source
-from custom_components.glucocraft import diagnostics
+from conftest import DOMAIN, SOURCE, MockConfigEntry, new_reading, run_setup, save_screen, set_source
+from custom_components.glucocraft import diagnostics, panel_feed
 from custom_components.glucocraft.const import ENTRY_MINOR_VERSION, ENTRY_VERSION
 
 BELOW = "binary_sensor.glucocraft_glucose_below_range"
@@ -131,6 +135,31 @@ async def test_the_views_need_a_login_and_the_address_answers_head_without_the_f
     assert response.status == 200 and not await response.read()
 
 
+@pytest.mark.parametrize("which", ["backfill", "delta"])
+async def test_the_display_cards_files(hass: HomeAssistant, hass_client, hass_client_no_auth, freezer, which):
+    """GET /api/glucocraft/binary: the full and the recent-readings file with a login only, as the display card asks for
+    them; 404 for any other file and while GlucoCraft is not loaded."""
+    url = "/api/glucocraft/binary"
+    set_source(hass, "100")
+    entry = await run_setup(hass)
+    await new_reading(hass, freezer, "110")
+    await new_reading(hass, freezer, "120")
+    assert (await (await hass_client_no_auth()).get(url, params={"file": which})).status == 401
+    client = await hass_client()
+    response = await client.get(url, params={"file": which})
+    assert response.status == 200
+    assert response.headers["Content-Type"] == "application/octet-stream"
+    assert response.headers["Cache-Control"] == "no-cache"
+    body = await response.read()
+    # the wall panels' file, whole
+    panel_file = await hass.async_add_executor_job(panel_feed.build_glu2_file, entry.runtime_data, which == "delta")
+    assert body[:4] == b"GLU2" and body == panel_file
+    assert (await client.get(url, params={"file": "other"})).status == 404
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert (await client.get(url, params={"file": which})).status == 404
+
+
 async def test_reloads_leave_no_listener_behind(hass: HomeAssistant):
     set_source(hass)
     entry = await run_setup(hass)
@@ -146,7 +175,7 @@ async def test_reloads_leave_no_listener_behind(hass: HomeAssistant):
     assert not grown, grown  # no event has more listeners (a listener left by an unload would add one each time)
 
 
-async def test_an_entry_of_a_newer_glucocraft_is_not_set_up(hass: HomeAssistant, caplog):
+async def test_an_entry_of_a_newer_glucocraft_is_not_set_up(hass: HomeAssistant, problems):
     set_source(hass)
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -159,4 +188,24 @@ async def test_an_entry_of_a_newer_glucocraft_is_not_set_up(hass: HomeAssistant,
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.MIGRATION_ERROR
     assert hass.states.get("sensor.glucocraft_last_glucose_reading") is None
-    caplog.clear()  # the error this test expects
+    # GlucoCraft's own refusal; a newer Home Assistant refuses the entry itself, before it asks GlucoCraft
+    assert all("is newer than this version of GlucoCraft supports" in message for message in problems), problems
+    problems.clear()
+
+
+async def test_the_log_check_sees_errors_and_reports_of_a_use_that_will_stop_working(hass: HomeAssistant, problems):
+    set_source(hass)
+    await run_setup(hass)
+    assert problems == []
+    frame.report_usage("uses a made-up function", breaks_in_ha_version="2099.1", integration_domain=DOMAIN)
+    assert len(problems) == 1 and "uses a made-up function" in problems[0], problems
+    logging.getLogger("homeassistant.const").warning(
+        "The deprecated constant X was used from glucocraft. It will be removed in HA Core 2099.1. Use Y instead"
+    )
+    logging.getLogger("custom_components.glucocraft.coordinator").error("a made-up error")
+    assert len(problems) == 3, problems
+    # a warning of GlucoCraft is no error, and a report about another integration is not about GlucoCraft
+    logging.getLogger("custom_components.glucocraft.coordinator").warning("a made-up warning")
+    logging.getLogger("homeassistant.helpers.frame").warning("Detected that custom integration 'other' uses X")
+    assert len(problems) == 3, problems
+    problems.clear()

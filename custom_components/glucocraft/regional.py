@@ -46,12 +46,114 @@ DEC_CHOICES = {DEC_POINT: ".", DEC_COMMA: ","}  # resolved: "." or ","
 A1C_PERCENT, A1C_MMOL_MOL, A1C_BOTH = "percent", "mmol_mol", "both"
 PAPER_LETTER, PAPER_A4 = "letter", "a4"
 
-# CLDR timeData: regions whose preferred hour cycle is 12-hour ("h")
-COUNTRIES_12H = frozenset({"US", "CA", "AU", "NZ", "IN", "PH", "PK", "BD", "EG", "SA"})
+# CLDR 49 timeData: the regions whose preferred hour cycle is 12-hour ("h")
+COUNTRIES_12H = frozenset(
+    {
+        "AE",
+        "AG",
+        "AL",
+        "AS",
+        "AU",
+        "BB",
+        "BD",
+        "BH",
+        "BM",
+        "BN",
+        "BO",
+        "BS",
+        "BT",
+        "CA",
+        "CO",
+        "CR",
+        "CU",
+        "CY",
+        "DJ",
+        "DM",
+        "DO",
+        "DZ",
+        "EC",
+        "EG",
+        "EH",
+        "ER",
+        "ET",
+        "FJ",
+        "FM",
+        "GD",
+        "GH",
+        "GM",
+        "GR",
+        "GT",
+        "GU",
+        "GY",
+        "HK",
+        "HN",
+        "IN",
+        "IQ",
+        "JM",
+        "JO",
+        "KH",
+        "KI",
+        "KN",
+        "KP",
+        "KR",
+        "KW",
+        "KY",
+        "LB",
+        "LC",
+        "LR",
+        "LS",
+        "LY",
+        "MH",
+        "MO",
+        "MP",
+        "MR",
+        "MW",
+        "MX",
+        "MY",
+        "NA",
+        "NI",
+        "NZ",
+        "OM",
+        "PA",
+        "PE",
+        "PG",
+        "PH",
+        "PK",
+        "PR",
+        "PS",
+        "PW",
+        "QA",
+        "SA",
+        "SB",
+        "SD",
+        "SG",
+        "SL",
+        "SO",
+        "SS",
+        "SV",
+        "SY",
+        "SZ",
+        "TC",
+        "TD",
+        "TN",
+        "TO",
+        "TT",
+        "TW",
+        "UM",
+        "US",
+        "VC",
+        "VE",
+        "VG",
+        "VI",
+        "VU",
+        "WS",
+        "YE",
+    }
+)
 # short date order (CLDR short date patterns)
 COUNTRIES_MDY = frozenset({"US", "PH", "PR", "GU", "VI", "AS", "MP", "UM", "FM", "MH", "PW"})
 COUNTRIES_YMD = frozenset({"CN", "JP", "KR", "KP", "TW", "MN", "HU", "LT", "SE", "CA", "ZA", "IR", "BT"})
-# CLDR weekData firstDay (Monday = "001", the default): the Sunday, Saturday and Friday (Maldives) regions
+# CLDR 49 weekData firstDay (Monday = "001", the default): the Sunday, Saturday and Friday (Maldives) regions
 COUNTRIES_SUNDAY = frozenset(
     {
         "AG",
@@ -74,6 +176,7 @@ COUNTRIES_SUNDAY = frozenset(
         "ID",
         "IL",
         "IN",
+        "IS",
         "JM",
         "JP",
         "KE",
@@ -111,9 +214,7 @@ COUNTRIES_SUNDAY = frozenset(
         "ZW",
     }
 )
-COUNTRIES_SATURDAY = frozenset(
-    {"AE", "AF", "BH", "DJ", "DZ", "EG", "IQ", "IR", "JO", "KW", "LY", "OM", "QA", "SD", "SY"}
-)
+COUNTRIES_SATURDAY = frozenset({"AF", "BH", "DJ", "DZ", "EG", "IQ", "IR", "JO", "KW", "LY", "OM", "QA", "SD", "SY"})
 COUNTRIES_FRIDAY = frozenset({"MV"})
 # CLDR decimal symbol of each country's main locale: a comma in these countries, a point elsewhere
 COUNTRIES_DECIMAL_COMMA = frozenset(
@@ -242,6 +343,8 @@ LANGUAGES_DECIMAL_COMMA = frozenset(
         "vi",
     }
 )
+# the countries of COUNTRIES_12H in which CLDR timeData gives one language the 24-hour clock (fr-CA, ku-SY)
+TIME_24H_LANGUAGE = {"CA": "fr", "SY": "ku"}
 # countries whose decimal symbol depends on the language (CLDR en_CA / fr_CA, de_CH / fr_CH ...): the language decides
 COUNTRIES_DECIMAL_BY_LANGUAGE = frozenset({"CA", "CH"})
 # CLDR measurementData paperSize "US-Letter" (A4 elsewhere), plus the US territories
@@ -316,10 +419,14 @@ def _lang(language: str | None) -> str:
     return (language or "").strip().lower().replace("_", "-").split("-")[0]
 
 
-def resolve_time(setting: str | None, country: str | None) -> str:
-    """Return "12" or "24": the choice, or Automatic from the country (CLDR timeData; without a country: 12)."""
+def resolve_time(setting: str | None, country: str | None, language: str | None = None) -> str:
+    """Return "12" or "24": the choice, or Automatic from the country (CLDR timeData; without a country: 12), in the
+    countries of TIME_24H_LANGUAGE with Home Assistant's language too (French in Canada: 24)."""
     if setting in (TIME_12, TIME_24):
         return setting
+    lang = _lang(language)
+    if lang and TIME_24H_LANGUAGE.get(_cc(country) or "") == lang:
+        return TIME_24
     return TIME_12 if (_cc(country) or "US") in COUNTRIES_12H else TIME_24
 
 
@@ -566,7 +673,7 @@ def regional_from_settings(
     """
     s = settings or {}
     return Regional(
-        resolve_time(s.get("time_format"), country),
+        resolve_time(s.get("time_format"), country, language),
         resolve_date(s.get("date_format"), country),
         resolve_first_weekday(s.get("first_weekday"), country),
         resolve_decimal_separator(s.get("decimal_separator"), country, language),

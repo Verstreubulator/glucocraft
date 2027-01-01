@@ -190,7 +190,7 @@ def test_the_text_card_markup():
     )
     assert "<p><b>Bold</b> and <i>italic</i> and <code>sensor.glucocraft_&lt;period&gt;_x</code> " in html
     assert "&lt;script&gt;" in html and "<script" not in html and "<br>second line" in html
-    assert '<a href="/glucocraft-home/settings" data-nav="/glucocraft-home/settings">Settings Status</a>' in html
+    assert '<a href="/glucocraft-home/settings">Settings Status</a>' in html
     assert (
         '<a href="https://doi.org/10.2337/dci19-0028" target="_blank" rel="noopener">the article'
         '<span class="sr"> (opens in a new tab)</span></a>'
@@ -228,9 +228,7 @@ def _card_html(content: str, script: str = "", tables: list | None = None) -> di
 def test_the_text_card_draws_the_link_color_the_focus_ring_its_language_and_no_text_below_14_px():
     out = _card_html("A [link](/glucocraft-home/documentation#colors).")
     assert out["lang"] == "en"
-    assert out["md"] == (
-        '<p>A <a href="/glucocraft-home/documentation#colors" data-nav="/glucocraft-home/documentation#colors">link</a>.</p>'
-    )
+    assert out["md"] == ('<p>A <a href="/glucocraft-home/documentation#colors">link</a>.</p>')
     css = out["root"].split("</style>")[0]
     assert "a { color: color-mix(in srgb, var(--primary-color) 50%, var(--primary-text-color)); }" in css
     assert (
@@ -294,6 +292,7 @@ def _jinja() -> jinja2.Environment:
     )
     env.globals["states"] = _States()
     env.filters["timestamp_custom"] = _timestamp_custom
+    env.filters["regex_replace"] = lambda value, find="", replace="": re.sub(find, replace, str(value))
     return env
 
 
@@ -493,3 +492,33 @@ def test_the_text_card_speaks_unit_symbols_and_comparison_signs_in_words():
     assert '<span aria-hidden="true">The tight range is 70–140 mg/dL, </span>' in html
     assert '<span class="sr">The tight range is 70 to 140 milligrams per deciliter, </span>' in html
     assert "<code>mg/dL</code>" in html
+
+
+@needs_node
+def test_a_name_with_private_use_characters_is_never_read_as_markup():
+    """A mark after a backslash is held as a private-use character. A name can hold such characters too: only those of
+    the six marks come back, so that none becomes a character of HTML."""
+    tag = "".join(chr(0xE100 + ord(c)) for c in "<img src=x onerror=alert(1)>&\"'")
+    html = _html(f"Panel {tag} and \\*one\\* \\[two\\] \\`three\\` \\| \\\\")
+    assert "<img" not in html and tag[0] in html
+    assert "*one* [two] `three` | \\" in html
+    everything = _html("".join(chr(c) for c in range(0xE100, 0xE180)))
+    assert not set(re.sub(r"</?p>", "", everything)) & set("<>&\"'")
+
+
+@needs_node
+def test_the_dashboard_is_built_again_only_for_the_registries_it_reads():
+    out = node_json(
+        DOM
+        + IMPORT
+        + """const S = reg["ll-strategy-dashboard-glucocraft"];
+        process.stdout.write("\\u0001" + JSON.stringify([S.registryDependencies, "shouldRegenerate" in S]));"""
+    )
+    assert out == [["entities", "devices"], False]
+
+
+def test_links_are_left_to_home_assistant():
+    """Home Assistant opens a link of this Home Assistant itself, also one inside a card: no card's code does it."""
+    for path in WWW.glob("*.js"):
+        source = path.read_text(encoding="utf-8")
+        assert "data-nav" not in source and "gcNavigate(el." not in source and "gcNavigate(a." not in source, path.name
