@@ -71,9 +71,12 @@ def card_fit(card: str, shape: str, size: str) -> str:
 
 def _is_panel(device: dr.DeviceEntry | None) -> bool:
     """True for a GlucoCraft wall panel (ESPHome, manufacturer "glucocraft"), not GlucoCraft's own device
-    (identifiers in this domain)."""
+    (identifiers in this domain) and not a child device. A child device (parent_device_id, which older Home Assistant
+    versions do not have) belongs to another device and has no manufacturer of its own: Home Assistant deprecates
+    reading it, so that is not done."""
     return (
         device is not None
+        and getattr(device, "parent_device_id", None) is None
         and (device.manufacturer or "").lower() == "glucocraft"
         and not any(i[0] == DOMAIN for i in device.identifiers)
     )
@@ -332,10 +335,13 @@ def firmware_version(sw_version: str | None) -> tuple[int, ...] | None:
 def older_panels(hass: HomeAssistant) -> dict[str, tuple[str, str]]:
     """Return the wall panels whose firmware is older than PANEL_CONFIGURATIONS_VERSION, by device id: (the panel's
     name as Home Assistant shows it, its firmware version). A panel without a version is left out (nothing to
-    compare), as is a panel with a newer one (a development build)."""
+    compare), as is a panel with a newer one (a development build) and a panel whose device is disabled in Home
+    Assistant (it does not connect, so its version there never changes)."""
     expected = firmware_version(PANEL_CONFIGURATIONS_VERSION)
     out = {}
     for dev_id, dev in _panels(hass).items():
+        if dev.disabled_by is not None:
+            continue
         have = firmware_version(dev.sw_version)
         if have is not None and expected is not None and have < expected:
             out[dev_id] = (dev.name_by_user or dev.name or dev_id, ".".join(str(p) for p in have))

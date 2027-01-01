@@ -347,7 +347,7 @@ class UnknownUser(Unauthorized):
 
 
 def _registries() -> None:
-    """Install the working entity and issue registries."""
+    """Install the working entity and issue registries, and the device registry's DeviceInfo."""
     _module(
         "homeassistant.helpers.entity_registry",
         async_get=lambda hass: ENTITY_REGISTRY,
@@ -367,6 +367,7 @@ def _registries() -> None:
         IssueSeverity=types.SimpleNamespace(CRITICAL="critical", ERROR="error", WARNING="warning"),
         EVENT_REPAIRS_ISSUE_REGISTRY_UPDATED="repairs_issue_registry_updated",
     )
+    _module("homeassistant.helpers.device_registry", DeviceInfo=dict)
 
 
 def _dt_module() -> StubModule:

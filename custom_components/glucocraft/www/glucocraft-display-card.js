@@ -61,7 +61,7 @@
  * page to return to 6 h; back to 6 h after 180 s without use, like the panel (the card option return_to_first_page:
  * false turns this off).
  */
-const GCDC_VERSION = "0.0.2";
+const GCDC_VERSION = "0.0.3";
 // The language catalogues (glucocraft-i18n.js, served next to this file): every text comes from them, in Home
 // Assistant's language with English as the fallback. The card waits for gcI18nLoad before its first render.
 const GC_I18N_AREAS = ["frontend"];
@@ -79,7 +79,7 @@ const { settings: GC, applyRegional, round, nf, dtx, shownAgainst, MGDL_PER_MMOL
   gmiPctToMmol, gmiMmolToPct, setTimeZone, zoneParts, zoneHourStart, clockStr, hourLabel, weekdayName, dayMonth, numDate, esc,
   gcSpeakNumber, gcSpeak, gcSpeakA1c,
   gcSpeakAge, gcSpeakTrend, gcSpeakLimit, gcLimitSaid, gcSpeakText, GAP_WINDOW,
-  gcGaps, gcGapIn, gcRunIn, first, gcRangeAreas, gcRangeBands, gcLimitMarks, ZONE_DEFAULT, gcPalette, gcFile,
+  gcGaps, gcLine, first, gcRangeAreas, gcRangeBands, gcLimitMarks, ZONE_DEFAULT, gcPalette, gcFile,
   gcFit, gcGridStep, gcGapThreshold, gcNewFailure, gcCap: cap, CONS_RANGES, css: GC_CSS, gcAxisText,
   // text on a colored area: black or white, whichever has the higher contrast with that color (WCAG 2.2), so that the
   // status bar's text stays readable for every status color
@@ -647,7 +647,7 @@ class GlucoCraftDisplayCard extends HTMLElement {
   // The card editor (Home Assistant's form): the one card option a user sets, Return to the first page after 3 minutes
   // (on by default); the entity overrides stay YAML-only
   static getConfigForm() {
-    const text = (key) => (globalThis.glucocraftI18n?.t ? gcT(key) : undefined);   // the catalogue, once loaded
+    const text = (key) => (globalThis.glucocraftI18n?.loaded() ? gcT(key) : undefined);   // the catalogue, once loaded
     return {
       schema: [{ name: "return_to_first_page", default: true, selector: { boolean: {} } }],
       computeLabel: (s) => (s.name === "return_to_first_page" ? text("card.editor.return_to_first_page") : undefined),
@@ -1892,15 +1892,9 @@ class GlucoCraftDisplayCard extends HTMLElement {
     // the gap rule, per stretch (GlucoCraft rule): the line breaks where a gap lies between two drawn readings, and
     // across a stretch of limit readings (they have no value; their marks are at the edge), as on the panels
     const runs = this._limitRuns(s);
-    let path = "", prev = null;
-    pts.forEach(([ts, v]) => {
-      const x = Math.min(Math.max(Math.floor((ts - start) * GW / win), 0), GW - 1), y = sc.yOf(v);
-      path += (prev !== null && !gcGapIn(gaps, prev, ts) && !gcRunIn(runs, prev, ts)) ? `L${x} ${y}` : `M${x} ${y}`;
-      prev = ts;
-    });
+    const points = pts.map(([ts, v]) => [Math.min(Math.max(Math.floor((ts - start) * GW / win), 0), GW - 1), sc.yOf(v), ts]);
     // the line in white over a black underlay, as the period graphs' mean line and the weekly lines
-    if (path) out += `<path d="${path}" fill="none" stroke="#000000" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" data-under="1"/>` +
-      `<path d="${path}" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (points.length) out += gcLine(points, gaps, runs);
     // nothing to draw yet and no file: the loading text, over the range bands in white like every graph label (a gray
     // text would not stand out on the light bands)
     else if (!this._statsFile(0)) out += this._ot(GW / 2, GH / 2, this._waitText(), 18, 0xFFFFFF);
@@ -1967,15 +1961,10 @@ class GlucoCraftDisplayCard extends HTMLElement {
     // the last reading of that slot and the first of this one is a gap (a gap inside one slot is below the resolution)
     // or a stretch of limit readings lies there, as on the panels
     const runs = this._limitRuns(s);
-    let path = "", prev = -1;
-    for (let i = 0; i < GW; i++) {
-      if (!avg[i]) continue;
-      path += `${prev >= 0 && !gcGapIn(gaps, lt[prev], ft[i]) && !gcRunIn(runs, lt[prev], ft[i]) ? "L" : "M"}${i} ${sc.yOf(avg[i])}`;
-      prev = i;
-    }
+    const points = [];
+    for (let i = 0; i < GW; i++) if (avg[i]) points.push([i, sc.yOf(avg[i]), ft[i], lt[i]]);
     // the mean line in white over a black underlay, so that it stays visible on the light range areas
-    if (path) out += `<path d="${path}" fill="none" stroke="#000000" stroke-width="4" stroke-linecap="round" data-under="1"/>` +
-      `<path d="${path}" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/>`;
+    out += gcLine(points, gaps, runs);
     out += this._limitMarks(s, wStart, this._bf.at);
     return this._textsLast(out) + "</svg>";   // the labels over the grid and the data (as on the panels)
   }

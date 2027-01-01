@@ -45,7 +45,8 @@ format reads them; a reader that took them as signed would end on 2038-01-19.
 
 A reader finds the blocks at the end of the file by their magic, from the end: GCL2 (the last 60 bytes), GCM1 before
 it, and GCR1 before GCM1 (its size follows from its count: the uint16 at 6 + 9 n bytes before the end of GCR1 equals
-n). A reader that does not know a block still finds the ones after it.
+n; in a block of more than about 360 stretches a smaller n can match as well, by the bytes of a stretch, so the largest
+n with n valid stretches is the count). A reader that does not know a block still finds the ones after it.
 
 Auth: a Home Assistant webhook, GET only, ``local_only`` (refused from outside the local network, Home Assistant Cloud
 included). The panel needs no Home Assistant token, only the id of the wall-panel address (Home Assistant's webhook id),

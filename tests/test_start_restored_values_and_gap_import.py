@@ -74,7 +74,7 @@ def test_after_the_start_a_new_value_coming_up_is_a_reading(tmp_path):
     assert jobs == []
     c._async_state_changed(_change("sensor.p", state("125"), state("unavailable")))
     c._async_state_changed(_change("sensor.s", state("135")))
-    assert [job[1] for job in jobs] == ["sensor.p", "sensor.s"]
+    assert len(jobs) == 2 and [reading[0] for reading in c._waiting] == ["sensor.p", "sensor.s"]
 
 
 def test_a_value_with_its_own_time_is_taken_before_the_start(tmp_path):

@@ -27,7 +27,7 @@
  * Look (without card_mod): status colors only where they mean something; headlines
  * with a 6-px edge and a gradient in the status color; banners with a 6-px edge and a 10 % tint.
  */
-const GCUI_VERSION = "0.0.3";
+const GCUI_VERSION = "0.0.4";
 // The language catalogues (glucocraft-i18n.js, served next to this file): every text comes from them, in Home
 // Assistant's language with English as the fallback. The card waits for gcI18nLoad before its first render.
 const GC_I18N_AREAS = ["frontend"];
@@ -44,7 +44,7 @@ const { settings: GC, applyRegional, round, nf, dtx, shownAgainst, nfAt, MGDL_PE
   gmiMmolFromMean, gmiPctToMmol, setTimeZone, zoneParts, zoneTime, zoneDate, sameZoneDay, clockStr, hourLabel, numDate,
   weekdayName, esc, gcSpeakNumber, gcSpeak, gcSpeakA1c,
   gcSpeakAge, gcSpeakTrend, gcSpeakLimit, gcLimitParts, gcLimitSaid, gcSpeakText, gcRender, GAP_WINDOW,
-  gcGaps, gcGapIn, gcRunIn, first, gcRangeAreas, gcRangeBands,
+  gcGaps, gcLine, first, gcRangeAreas, gcRangeBands,
   ZONE_DEFAULT, gcPalette, gcOnColor, css: GC_CSS, gcFile, gDelta, gcAxisText, gcLimitMarks,
   ENOUGH_DATA_PCT, gcEnoughDataWait, GC_CONS_GOAL, gcMeets, gcGapThreshold, gcFit, gcGridStep, gcFileFailed,
   gcNavigate, gcPlainClick, gcNewFailure, gcCap, CONS_RANGES, RETENTION_DAYS } = globalThis.glucocraftShared;
@@ -1401,10 +1401,17 @@ class GCGraph extends GCBase {
     return `<text x="${x}" y="${y}" font-size="${Math.max(14, size)}" fill="${fill}" text-anchor="${anchor}" ` +
       `dominant-baseline="hanging">${esc(s)}</text>`;
   }
-  // a centered axis label kept 2 px inside the chart, so that the newest date is not cut off at the right edge
-  tc(x, y, s, size, w, fill = "#fff") {
+  // the left and right edge of a centered axis label, kept 2 px inside the chart, so that the newest date is not cut
+  // off at the right edge
+  span(x, s, size, w) {
     const half = String(s).length * size * 0.29;   // Roboto digits and "/" about 0.55-0.58 em
-    return this.t(Math.min(Math.max(x, half + 2), w - half - 2), y, s, size, fill, "middle");
+    const c = Math.min(Math.max(x, half + 2), w - half - 2);
+    return [c - half, c + half];
+  }
+  // a centered axis label at that place
+  tc(x, y, s, size, w, fill = "#fff") {
+    const [left, right] = this.span(x, s, size, w);
+    return this.t((left + right) / 2, y, s, size, fill, "middle");
   }
 }
 
@@ -1508,10 +1515,13 @@ class GlucoCraftHistory extends GCGraph {
     svg += this.bands(r, y, W, H);
     // the value labels in one format per axis (gcAxisText: "7.0" / "6.5" / "6.0" in mmol/L at a step of 0.5)
     const st = Math.max(isMmol() ? 0.5 : 10, this.step(gmin, gmax, 5));
+    let corner = "";   // the value label in the row of the time labels, drawn after them where it has room
     for (let k = Math.ceil(gmin / st - 1e-9); k * st <= gmax + 1e-9; k++) {
       const g = k * st, gy = y(g);
       if (gy > 4 && gy < H - 4) {
-        svg += `<rect x="0" y="${gy}" width="${W}" height="1" fill="#404040"/>` + this.t(4, gy - 16, gcAxisText(g, st), 14);
+        svg += `<rect x="0" y="${gy}" width="${W}" height="1" fill="#404040"/>`;
+        if (gy > H - 16) corner = gcAxisText(g, st);
+        else svg += this.t(4, gy - 16, gcAxisText(g, st), 14);
       }
     }
     // x lines on whole hours (<= 24 h) or midnights (longer) in Home Assistant's time zone, like the display card;
@@ -1526,31 +1536,28 @@ class GlucoCraftHistory extends GCGraph {
       if (d.getTime() / 1000 > start) ticks.push(d);
     }
     const every = Math.max(1, Math.ceil(ticks.length * 70 / W));
+    let firstLeft = Infinity;
     ticks.forEach((d, i) => {
       const lx = x(d.getTime() / 1000);
       svg += `<rect x="${Math.round(lx)}" y="0" width="1" height="${H}" fill="#2a2a2a"/>`;
       if (i % every === 0 && lx > 20 && lx < W - 20) {
-        svg += this.tc(lx, H - 18, stepH < 24 ? hourLabel(d) : numDate(d), 14, W);
+        const label = stepH < 24 ? hourLabel(d) : numDate(d);
+        svg += this.tc(lx, H - 18, label, 14, W);
+        firstLeft = Math.min(firstLeft, this.span(lx, label, 14, W)[0]);
       }
     });
+    if (corner && this.span(0, corner, 14, W)[1] + 2 <= firstLeft) svg += this.t(4, H - 18, corner, 14);
     // the stretches of limit readings: the line breaks across them, their marks at the edge (after the data)
     const runs = this.limitRuns(bf, dl, end);
     if (long) {
       svg += gcRangeAreas(mn.map((v, i) => (cnt[i] ? v : 0)), mx.map((v, i) => (cnt[i] ? v : 0)), y, W / slots);
       // slots are joined unless the interval between the last reading of one and the first of the next is a gap or
       // holds a stretch of limit readings (as on the panels and the display card)
-      let d = "", prevI = -1;
-      for (let i = 0; i < slots; i++) if (isNum(avg[i])) {
-        d += `${prevI >= 0 && !gcGapIn(gaps, lT[prevI], fT[i]) && !gcRunIn(runs, lT[prevI], fT[i]) ? "L" : "M"}${((i + 0.5) * W / slots).toFixed(1)} ${y(avg[i])}`;
-        prevI = i;
-      }
+      const points = [];
+      for (let i = 0; i < slots; i++) if (isNum(avg[i])) points.push([((i + 0.5) * W / slots).toFixed(1), y(avg[i]), fT[i], lT[i]]);
       // the mean line in white over a black underlay, so that it stays visible on the light range areas
-      svg += `<path d="${d}" fill="none" stroke="#000" stroke-width="4"/><path d="${d}" fill="none" stroke="#fff" stroke-width="2"/>`;
-    } else {
-      let d = "", prev = null;
-      uniq.forEach(([t, v]) => { d += `${prev !== null && !gcGapIn(gaps, prev, t) && !gcRunIn(runs, prev, t) ? "L" : "M"}${x(t).toFixed(1)} ${y(v)}`; prev = t; });
-      svg += `<path d="${d}" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
-    }
+      svg += gcLine(points, gaps, runs);
+    } else svg += gcLine(uniq.map(([t, v]) => [x(t).toFixed(1), y(v), t]), gaps, runs, { under: false });
     svg += runs.length ? gcLimitMarks(runs, start, end, W, H, { low: ZONE.very_low, high: ZONE.very_high }) : "";
     svg += "</svg>";
     // a graph longer than 24 hours ends when its file was downloaded: after a failed download it says when that was
@@ -1861,9 +1868,15 @@ class GlucoCraftChangeChart extends GCChangeBase {   // one measure over 26 week
         svg += `<rect y="${gy}" width="${W}" height="1" fill="#404040"/>` + this.t(4, gy - 16, gcAxisText(g, st), 14);
       }
     }
+    // from the newest week to the left; a date that would run into the one drawn before it is left out
+    let prevLeft = Infinity;
     for (let i = 0; i < n; i += 4) {
-      const e = ends[i] ? new Date(ends[i]) : null;
-      svg += `<rect x="${Math.round(x(i))}" y="0" width="1" height="${H - 18}" fill="#2a2a2a"/>` + (e ? this.tc(x(i), H - 16, numDate(e), 14, W) : "");
+      svg += `<rect x="${Math.round(x(i))}" y="0" width="1" height="${H - 18}" fill="#2a2a2a"/>`;
+      if (!ends[i]) continue;
+      const date = numDate(new Date(ends[i])), [left, right] = this.span(x(i), date, 14, W);
+      if (right > prevLeft) continue;
+      svg += this.tc(x(i), H - 16, date, 14, W);
+      prevLeft = left;
     }
     return svg;
   }

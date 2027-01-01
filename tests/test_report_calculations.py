@@ -329,6 +329,30 @@ def test_weekly_trend_weeks_are_seven_local_days():
     assert rows["2026-11-01"]["mean"] == 100 and rows["2026-11-01"]["tir"] == 100.0  # 10/26 to 11/01
 
 
+def test_a_reading_across_a_weeks_midnight_counts_in_each_week_with_its_time_there():
+    # hourly readings (one interval, no gap) of 100 mg/dL, each 30 minutes past the hour; the reading of 10/18 23:30 is
+    # 300 mg/dL and lasts 30 minutes into the week of 10/19 to 10/25 (168 hours)
+    late = local(2026, 10, 18, 23, 30)
+    rd = readings(local(2026, 10, 1, 0, 30), local(2026, 10, 26, 6), lambda t: 300.0 if t == late else 100.0, step=3600)
+    before, after = R.weekly_trend(rd, 3600, datetime(2026, 10, 26, tzinfo=LA), weeks=2)
+    for week in (before, after):  # half an hour of 168 at 300 mg/dL in each
+        assert week["mean"] == pytest.approx(100 + 200 * 0.5 / 168) and week["tir"] == 99.7
+        assert week["active"] == 100.0
+
+
+@pytest.mark.parametrize("count, active, enough", [(470, 70.08, True), (469, 69.93, False)])
+def test_a_weeks_sensor_active_and_its_values_follow_one_sum(count, active, enough):
+    # 15-minute readings; one of them lasts 14 minutes into the week, `count` more follow it without a gap, then none:
+    # 840 + count x 900 seconds of 604,800
+    start = local(2026, 10, 19)
+    ts = range(start - 60 - 40 * 900, start + 840 + count * 900, 900)
+    (week,) = R.weekly_trend([Rd(t, 120.0) for t in ts], 900, datetime(2026, 10, 26, tzinfo=LA), weeks=1)
+    assert week["active"] == pytest.approx(active, abs=0.05)
+    assert (
+        week["enough_data"] is enough and (week["tir"] is not None) is enough and (week["mean"] is not None) is enough
+    )
+
+
 # ------------------------------------------------------------------------------------------------ LO / HI in the hourly log and the event list
 def test_lo_and_hi_readings_are_marked_and_no_value_in_the_hourly_log_and_stay_in_the_event_list():
     lo_a, hi_a = local(2026, 10, 13, 3, 0), local(2026, 10, 13, 15, 0)

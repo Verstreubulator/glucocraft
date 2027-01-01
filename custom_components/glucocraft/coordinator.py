@@ -13,7 +13,8 @@ import bisect
 import logging
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections import deque
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import date, datetime, timedelta, tzinfo
 from enum import IntEnum
 from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict, TypeVar
@@ -108,7 +109,7 @@ from .const import (
     zone_label,
 )
 from .contrast import foreground
-from .expiry import parse_expiry
+from .expiry import moved_more_than_a_day_later, parse_expiry
 from .gaps import gap_threshold, median_interval, window_weights
 from .gaps import weights as gap_weights
 from .history_import import async_import_history, attribute_time, state_number, unitless_mmol
@@ -412,6 +413,10 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
         self.second_source_active: bool = False
         self.active_source_entity: str = ""
         self._lock = threading.Lock()  # one change or copy of the stored readings at a time (executor threads)
+        # the readings that wait for their job, in the order of their arrival (_queue_reading), and the lock that keeps
+        # this order while several jobs run (taken before _lock, never while holding it)
+        self._waiting: deque[tuple[str, str, float, int, bool, str | None]] = deque()
+        self._order_lock = threading.Lock()
         # one statistics pass at a time (_stats_pass); the copies are numbered, so that a pass from an older copy than
         # the last one computed is skipped
         self._stats_lock = threading.Lock()
@@ -731,7 +736,7 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
         value, limit = got
         self._check_stuck_source(entity_id, value, limit, ts, False)
         name = new_state.attributes.get("friendly_name", entity_id)
-        self.hass.async_add_executor_job(self._process_and_notify, entity_id, name, value, ts, False, limit)
+        self._queue_reading(entity_id, name, value, ts, False, limit)
 
     async def async_setup(self) -> None:
         """Load the stored data, import history when needed and start the listeners and the timer."""
@@ -805,12 +810,16 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
                 # the newest reading is now an imported one: its value, time and status at once, not only at the next
                 # live reading (which can be one reading interval away)
                 self._restore_newest(saved)
-        elif importable and newest and newest < int(time.time()):
+        elif (
+            importable
+            and newest
+            and newest < int(time.time())
+            and await self._import_primary_history(newest, recent_only=True)
+        ):
             # Readings kept from an earlier installation, or a time in which the entry was not loaded while Home
             # Assistant ran (disabled, a failed reload): the recorder's readings measured after the newest stored one
             # fill that time, placed by their measurement times (storage.fill_after), as async_catch_up does
-            if await self._import_primary_history(newest, recent_only=True):
-                await self.hass.async_add_executor_job(self.locked, self._after_catch_up)
+            await self.hass.async_add_executor_job(self.locked, self._after_catch_up)
 
         # Listen for glucose entity changes
         entities = [self._glucose_entity]
@@ -846,7 +855,7 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
             ts, from_source = self._reading_time(entity_id, state)
             if from_source:
                 name = state.attributes.get("friendly_name", entity_id)
-                await self.hass.async_add_executor_job(self._process_locked, entity_id, name, value, ts, True, limit)
+                await self._queue_reading(entity_id, name, value, ts, True, limit)
 
         # One timer: the no-current-data flag and the save of what is not saved yet every minute, the statistics every
         # 5 minutes, the daily purge
@@ -1002,7 +1011,7 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
         Runs in the executor, under the lock, and only on the user's confirmation in the Repairs notice. In the same
         step, each source's measurement times later than the clock go with the discarded readings (a last measurement
         time becomes the newest reading kept), so that the next live reading is not rejected as older than the last
-        one; the current values are then those of the newest reading kept.
+        one; the current values and every statistic are then those of the readings kept.
         """
         with self._lock:
             now = int(time.time())
@@ -1016,6 +1025,7 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
             self._current_from_store(now)
             # the readings refused while the clock was behind the discarded ones are imported next (async_catch_up)
             self._catch_up_after = newest
+            self._recompute_stats(now)
         _LOGGER.warning("GlucoCraft: %d stored readings later than the system clock were discarded", removed)
         return removed
 
@@ -1103,10 +1113,7 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
         if added:
             self.storage.save()
             self._after_catch_up()
-            # the caller holds the reading lock; no pass waits for it while holding the statistics lock (_stats_pass)
-            with self._stats_lock:
-                self.change = {}  # Change Over Time too, not only at its hourly pass
-                self._compute_all_stats(now)
+            self._recompute_stats(now)
         return ImportCounts(imported=added, already_stored=len(kept) - added, not_kept=len(readings) - len(kept))
 
     def _state_data(self) -> dict[str, Any]:
@@ -1135,7 +1142,7 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
         # (GlucoCraft rule: 1 day, well above the clock jitter of an expiry entity.)
         if (
             self._last_expiry is not None
-            and expiry - self._last_expiry > timedelta(days=1)
+            and moved_more_than_a_day_later(self._last_expiry, expiry)
             and not self.sensor_warming_up
         ):
             self.sensor_warming_up = True
@@ -1391,8 +1398,7 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
                     return
             self._check_stuck_source(entity_id, value, limit, ts, from_source)
             name = new_state.attributes.get("friendly_name", entity_id)
-            # Process in executor to avoid blocking
-            self.hass.async_add_executor_job(self._process_and_notify, entity_id, name, value, ts, from_source, limit)
+            self._queue_reading(entity_id, name, value, ts, from_source, limit)
 
     # ---- the source's limits (limits.py)
     def _domain(self, entity_id: str | None) -> str | None:
@@ -1829,6 +1835,24 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
                 return ReadingResult.UNCHANGED
             return self._process_reading(value, timestamp, entity_id, name, from_source, limit)
 
+    @callback
+    def _queue_reading(
+        self, entity_id: str, name: str, value: float, timestamp: int, from_source: bool, limit: str | None
+    ) -> Awaitable[None]:
+        """Process a reading in the executor (it writes the file), after the readings that arrived before it.
+
+        The executor's threads can run two jobs started one after the other in either order, and a reading older than
+        its source's last measurement is not stored. So a job is not given its reading: it takes the one that has
+        waited longest (_process_next).
+        """
+        self._waiting.append((entity_id, name, value, timestamp, from_source, limit))
+        return self.hass.async_add_executor_job(self._process_next)
+
+    def _process_next(self) -> None:
+        """Process the reading that has waited longest (executor; one job per waiting reading)."""
+        with self._order_lock:
+            self._process_and_notify(*self._waiting.popleft())
+
     def _process_and_notify(
         self,
         entity_id: str,
@@ -2073,30 +2097,55 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
     # "Rising Quickly" while the sensor's own trend says stable.
     #  1. how steady: the range (max - min) of the last 20 min: < 10 mg/dL = steady, < 25 = moving, else active
     #  2. smoothing: the mean over 20 / 15 / 10 min (steadier = longer)
-    #  3. slope: the change of that mean over the same window, per minute, capped at 3 / 5 / 8 mg/dL/min
-    #  4. DELTA: the change of the smoothed level over 5 minutes
+    #  3. slope: the difference between that mean and the mean of the window before it, per minute, capped at 3 / 5 / 8
+    #     mg/dL/min
+    #  4. DELTA: the difference between that mean and the mean of the window that ends 5 minutes earlier, per 5 minutes
     # (the windows and caps: ADAPTIVE)
+    # Both differences are divided by the time that lies between the two means, from the mean measurement time of the
+    # readings in each window, not by the nominal 20 / 15 / 10 or 5 minutes: with a reading missing, or measured a few
+    # seconds early or late, the windows hold different numbers of readings and their means lie closer together or
+    # further apart than that. That time is never zero: the newest reading is only in the later window. No shortest time
+    # is set: a reading in both windows brings the values and the times closer together alike.
 
     @staticmethod
-    def _measured(readings: Sequence[GlucoseReading]) -> list[float]:
-        """Return the values of the measured readings: a reading at the sensor's limit (LO / HI) has none."""
-        return [r.raw for r in readings if r.limit is None]
+    def _measured(readings: Sequence[GlucoseReading]) -> list[GlucoseReading]:
+        """Return the measured readings: a reading at the sensor's limit (LO / HI) has no value."""
+        return [r for r in readings if r.limit is None]
+
+    def _level(self, start: int, end: int) -> tuple[float, float] | None:
+        """Return (mean value, mean measurement time in seconds before `end`) of the measured readings after `start`
+        up to `end`, or None without one."""
+        measured = self._measured(self.storage.window(start + 1, end + 1))
+        if not measured:
+            return None
+        return _mean([r.raw for r in measured]), _mean([end - r.timestamp for r in measured])
 
     def _adaptive(self, ts: int) -> tuple[float, float | None, float | None, float, int] | None:
         """Return (smoothed, slope or None, change over 5 min or None, 20-min range, window s) at time ts, or None."""
         last_20 = self.storage.window(ts - 1200 + 1, ts + 1)
         if not last_20 or last_20[-1].limit is not None:
             return None  # a reading at the sensor's limit has no value, so no trend and no change start from it
-        r20 = self._measured(last_20)
+        r20 = [r.raw for r in self._measured(last_20)]
         rng = max(r20) - min(r20)
         win, cap = next((w, c) for range_below, w, c in self.ADAPTIVE if rng < range_below)
-        now_w = self._measured(self.storage.window(ts - win + 1, ts + 1))
-        smoothed = _mean(now_w)
-        old_w = self._measured(self.storage.window(ts - 2 * win + 1, ts - win + 1))
-        slope = None if not old_w else max(-cap, min(cap, (smoothed - _mean(old_w)) / (win / 60)))
-        p_w = self._measured(self.storage.window(ts - 300 - win + 1, ts - 300 + 1))
-        change = None if not p_w else smoothed - _mean(p_w)
-        return smoothed, slope, change, rng, win
+        smoothed, age = self._level(ts - win, ts)  # never None: the newest reading is measured
+
+        def rate_since(seconds: int) -> float | None:
+            """Return the rate (mg/dL per minute) since the level of the window that ended `seconds` earlier."""
+            before = self._level(ts - seconds - win, ts - seconds)
+            if before is None:
+                return None
+            level, level_age = before
+            return (smoothed - level) / ((seconds + level_age - age) / 60)
+
+        slope, change = rate_since(win), rate_since(300)
+        return (
+            smoothed,
+            None if slope is None else max(-cap, min(cap, slope)),
+            None if change is None else 5 * change,
+            rng,
+            win,
+        )
 
     def _apply_adaptive(self, ts: int) -> None:
         """Set the slope, DELTA and the trend word (the trend categories of Abbott Diabetes Care, 2022) at measurement
@@ -2160,6 +2209,16 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
         copied = self.locked(self._stats_copy)
         with self._stats_lock:
             self._compute_all_stats(now, copied)
+
+    def _recompute_stats(self, now: int) -> None:
+        """Compute every statistic again after stored readings were added or removed at any time in the past
+        (executor), Change Over Time too, not only at its hourly pass.
+
+        The caller holds the reading lock; no pass waits for it while holding the statistics lock (_stats_pass).
+        """
+        with self._stats_lock:
+            self.change = {}
+            self._compute_all_stats(now)
 
     def _stats_copy(self) -> tuple[int, ReadingsCopy]:
         """Return the next statistics copy (under the reading lock): its number and the copied store."""
@@ -2231,7 +2290,8 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
         # Change Over Time for both standards (hourly; 26 x two 14-day windows each). The weekly values sent to the
         # display card and the panels are the consensus 14-day values at each week's end, so they agree with the
         # dashboard's Change Over Time (14 days is the consensus period, Battelino et al., 2019).
-        if not self.change or now - self.change_at >= 3600:
+        # A time of calculation later than now was the clock's while it was ahead: calculated again.
+        if not self.change or not 0 <= now - self.change_at < 3600:
             per_set = compute_change_sets(store, self.detected_interval_seconds, now, sets, iv, sp, flags)
             agp = per_set[-1]
             self.change = {"consensus": agp, "personal": per_set[0]}
@@ -2368,9 +2428,15 @@ class GlucoCraftCoordinator(SourceNotices, DataUpdateCoordinator):
     def _end_overlong_warmup(self, now: int) -> None:
         """End a warm-up that began WARMUP_MAX_SECONDS ago or more (GlucoCraft rule): then the normal no-current-data
         rule, words and notice apply. A warm-up otherwise ends with the first valid reading measured after it began
-        (_process_reading)."""
+        (_process_reading).
+
+        A start later than the clock was the clock's time while it was ahead: neither a reading nor the 24 hours could
+        end the warm-up until then, so it counts from now on."""
         if not self.sensor_warming_up or not self.warmup_started_at:
             return
+        if self.warmup_started_at - now > self.CLOCK_MARGIN_SECONDS:
+            self.warmup_started_at = now
+            self._schedule_state_save()
         if now - self.warmup_started_at < self.WARMUP_MAX_SECONDS:
             return
         self.sensor_warming_up = False

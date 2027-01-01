@@ -119,7 +119,10 @@ def test_the_approved_stuck_text_is_word_for_word():
         "The glucose source {entity} has delivered exactly the same value for its last {count} readings, over "
         "{minutes} minutes."
     )
-    assert "2. In Developer tools > States, open {entity}" in issue["description"]
+    assert (
+        "2. In Settings > Tools (before Home Assistant 2026.8: Developer tools) > States, open {entity}"
+        in issue["description"]
+    )
     assert issue["description"].endswith("This notice closes by itself when the value changes.")
 
 

@@ -192,6 +192,8 @@ class GlucoCraftReports:
         started = int(self.coordinator.warmup_started_at or 0)
         changed = False
         if started and not any(e.get("start") == started for e in self._events):
+            if self._events and self._events[-1].get("end") is None and self._events[-1]["start"] > started:
+                self._events.pop()  # the same warm-up, recorded with the time of a clock that was ahead
             self._events.append({"start": started, "end": None})
             changed = True
         elif not started and self._events and self._events[-1].get("end") is None:

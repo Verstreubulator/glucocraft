@@ -1,8 +1,12 @@
 # License: AGPL-3.0-only (LICENSE).
-"""Three guards of the core: an unreadable expiry number, a failing notice check and a missing recorder.
+"""Guards of the core: an unreadable expiry number, an expiry that moves by one day, a failing notice check and a
+missing recorder.
 
 - An expiry entity's number that gives no representable time (an epoch in micro- or nanoseconds, "inf", "nan", a huge
   time left) is "unrecognized" like any other unreadable state; reading it never raises, also not at setup.
+- An expiry in whole days left that moves by one local day is no new sensor, also on the day of 25 hours when the clocks
+  go back.
+- A warm-up that began while the clock was ahead ends with the first reading after the clock is right again.
 - A fault in a source-notice check never skips the timer's save of new readings and its entity refresh.
 - Without Home Assistant's recorder (it is optional) the history import is skipped quietly: no error in the log and no
   Repairs notice, also not at the catch-up after the clock was behind.
@@ -15,6 +19,8 @@ import logging
 import os
 import time
 import types
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 from glucocraft import coordinator as co
@@ -69,6 +75,42 @@ def test_an_unreadable_expiry_number_does_not_stop_setup(tmp_path, monkeypatch):
     )
     assert c.expiry() == (None, "unrecognized")
     assert c.display_status  # the Status and Spoken summary sensors read it
+
+
+@pytest.mark.parametrize("zone", ["America/Los_Angeles", "Europe/Berlin", "Australia/Lord_Howe", "UTC"])
+def test_an_expiry_one_local_day_later_is_no_new_sensor(tmp_path, monkeypatch, zone):
+    """An entity that lowers its whole days left a while after midnight gives an expiry one day later until then. On
+    every day of a year, that is no new sensor; an expiry two days later is one."""
+    tz = ZoneInfo(zone)
+    monkeypatch.setattr(ex.dt_util, "DEFAULT_TIME_ZONE", tz)
+    c = _set_up(tmp_path, monkeypatch)
+    for day in range(365):
+        today, next_day, second_day = (
+            ex.whole_days_left_expiry(day + later, datetime(2026, 1, 1, 12, tzinfo=tz)) for later in (0, 1, 2)
+        )
+        for expiry, new_sensor in ((next_day, False), (second_day, True)):
+            c._last_expiry, c.sensor_warming_up = today, False
+            c._check_new_sensor(expiry)
+            assert c.sensor_warming_up is new_sensor, (today, expiry)
+
+
+@pytest.mark.parametrize(("seconds", "new_sensor"), [(86400, False), (86401, True), (-86401, False)])
+def test_a_new_sensor_is_an_expiry_more_than_a_day_later(tmp_path, monkeypatch, seconds, new_sensor):
+    c = _set_up(tmp_path, monkeypatch)
+    before = datetime(2026, 6, 10, 8, 30, tzinfo=UTC)
+    c._last_expiry = before
+    c._check_new_sensor(datetime.fromtimestamp(before.timestamp() + seconds, UTC))
+    assert c.sensor_warming_up is new_sensor
+
+
+def test_a_warm_up_that_began_while_the_clock_was_ahead_ends(tmp_path, monkeypatch):
+    c = _set_up(tmp_path, monkeypatch)
+    now = int(time.time())
+    c.sensor_warming_up, c.warmup_started_at = True, now + 5 * 86400
+    c._end_overlong_warmup(now)
+    assert c.sensor_warming_up is True and c.warmup_started_at == now  # the warm-up goes on, from now
+    assert c._process_locked("sensor.p", "P", 120.0, now + 60, True) == 2
+    assert c.sensor_warming_up is False and c.warmup_started_at == 0
 
 
 def test_a_failing_notice_check_does_not_skip_the_timers_save_and_refresh(tmp_path, monkeypatch, caplog):

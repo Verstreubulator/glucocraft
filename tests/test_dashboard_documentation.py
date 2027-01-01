@@ -100,7 +100,7 @@ def test_cited_context_texts_on_the_consensus_page_and_in_the_documentation():
     assert "each incremental 5% increase in TIR is associated with" in s
     assert "clinically meaningful for an individual participant (Battelino et al., 2023, Panel 4)" in s
     assert "should remain available for individualized review" in s
-    assert "{ada_b}, Recommendation 7.9)" in s and 'Professional Practice Committee for Diabetes, 2026b";' in STRAT
+    assert "{ada_b}, Recommendation 7.11)" in s and 'Professional Practice Committee for Diabetes, 2027b";' in STRAT
 
 
 def test_superseded_wording_is_gone():
@@ -133,9 +133,9 @@ def test_the_leaves_out_section():
 # ------------------------------------------------------------------------------------------------ references
 def test_references_are_doi_only_and_ada_2026_has_letters():
     assert "pubmed.ncbi.nlm.nih.gov" not in DOCS
-    assert '"American Diabetes Association Professional Practice Committee for Diabetes, 2026a"' in DOCS
-    assert '(2026b). 7. Diabetes technology: " +' in DOCS and '"10.2337/dc26-S007"' in DOCS
-    assert "{cite:ada2026b}" in DOC_TEXT
+    assert '"American Diabetes Association Professional Practice Committee for Diabetes, 2027a"' in DOCS
+    assert '(2027b). 7. Diabetes technology: " +' in DOCS and '"10.2337/dc27-S007"' in DOCS
+    assert "{cite:ada2027b}" in DOC_TEXT
 
 
 # ------------------------------------------------------------------------------------------------ the pages

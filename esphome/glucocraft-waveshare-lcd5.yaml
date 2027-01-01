@@ -22,7 +22,7 @@
 # ============================================================================
 
 substitutions:
-  panel_version: "0.0.2"   # GlucoCraft panel firmware (shown on the start-up screen, the About page and in Home Assistant's device info)
+  panel_version: "0.0.3"   # GlucoCraft panel firmware (shown on the start-up screen, the About page and in Home Assistant's device info)
   # the panel's language: the text catalogue i18n/<language>.yaml (en, or any language with a catalogue there)
   language: en
   # Optional: a local NTP time server (for example a router that serves NTP), the panel's second clock, as an IP
@@ -335,7 +335,7 @@ globals:
   - id: glucose_graph_24h_max
     type: int[550]
     restore_value: no
-  - id: glucose_graph_24h_join   # 1 = the average line joins the next slot with data, 0 = a gap (the gap rule)
+  - id: glucose_graph_24h_join   # 1 = the average line joins the next slot with data, 0 = a gap or a limit stretch between them
     type: uint8_t[550]
     restore_value: no
   - id: glucose_graph_7d
@@ -347,7 +347,7 @@ globals:
   - id: glucose_graph_7d_max
     type: int[550]
     restore_value: no
-  - id: glucose_graph_7d_join   # 1 = the average line joins the next slot with data, 0 = a gap (the gap rule)
+  - id: glucose_graph_7d_join   # 1 = the average line joins the next slot with data, 0 = a gap or a limit stretch between them
     type: uint8_t[550]
     restore_value: no
   - id: glucose_graph_14d
@@ -359,7 +359,7 @@ globals:
   - id: glucose_graph_14d_max
     type: int[550]
     restore_value: no
-  - id: glucose_graph_14d_join   # 1 = the average line joins the next slot with data, 0 = a gap (the gap rule)
+  - id: glucose_graph_14d_join   # 1 = the average line joins the next slot with data, 0 = a gap or a limit stretch between them
     type: uint8_t[550]
     restore_value: no
   - id: glucose_graph_30d
@@ -371,7 +371,7 @@ globals:
   - id: glucose_graph_30d_max
     type: int[550]
     restore_value: no
-  - id: glucose_graph_30d_join   # 1 = the average line joins the next slot with data, 0 = a gap (the gap rule)
+  - id: glucose_graph_30d_join   # 1 = the average line joins the next slot with data, 0 = a gap or a limit stretch between them
     type: uint8_t[550]
     restore_value: no
   - id: glucose_graph_90d
@@ -383,7 +383,7 @@ globals:
   - id: glucose_graph_90d_max
     type: int[550]
     restore_value: no
-  - id: glucose_graph_90d_join   # 1 = the average line joins the next slot with data, 0 = a gap (the gap rule)
+  - id: glucose_graph_90d_join   # 1 = the average line joins the next slot with data, 0 = a gap or a limit stretch between them
     type: uint8_t[550]
     restore_value: no
   - id: glucose_graph_180d
@@ -395,7 +395,7 @@ globals:
   - id: glucose_graph_180d_max
     type: int[550]
     restore_value: no
-  - id: glucose_graph_180d_join   # 1 = the average line joins the next slot with data, 0 = a gap (the gap rule)
+  - id: glucose_graph_180d_join   # 1 = the average line joins the next slot with data, 0 = a gap or a limit stretch between them
     type: uint8_t[550]
     restore_value: no
   # Page state
@@ -3033,13 +3033,12 @@ script:
           label_dsc.font = id(roboto_16)->get_lv_font();
           lvc_draw_text_edged(canvas_obj, 399, 5, 135, &label_dsc, gct::graph_title_6h);
           label_dsc.font = id(roboto_14)->get_lv_font();
-          // The stretches of limit readings in the window (glucocraft_panel_binary.h gc_limit_runs): the files' and the
+          // The stretches of limit readings in the window (glucocraft_panel_binary.h GcLimitRuns): the files' and the
           // live one, while the current reading is a limit reading (from GlucoCraft's limit_since, else its own time,
           // to now); marked at the edge after the line, which breaks across them
-          static GcLimitRun runs[48];
-          int n_runs = 0;
+          GcLimitRun live{0, 0, 0};
+          const GcLimitRun *live_run = nullptr;
           {
-            GcLimitRun live{0, 0, 0};
             const bool live_on = gcu::limit() != 0 && !isnan(id(glucose_current).state) && !id(data_stale) &&
                                  !id(local_stale);
             if (live_on) {
@@ -3049,11 +3048,10 @@ script:
               live.end = now_ts;
               live.kind = (uint8_t) gcu::limit();
             }
-            n_runs = gc_limit_runs(window_start, now_ts, runs, 48, true,
-                                   live_on && live.start > 1600000000UL && live.start <= now_ts ? &live : nullptr);
+            if (live_on && live.start > 1600000000UL && live.start <= now_ts) live_run = &live;
           }
           auto draw_marks = [&]() {
-            gc_draw_limit_marks(canvas_obj, runs, n_runs, window_start, window_seconds, canvas_width, canvas_height);
+            gc_draw_limit_marks(canvas_obj, window_start, window_seconds, canvas_width, canvas_height, true, live_run);
           };
 
           // --- Vertical grid lines at hour boundaries ---
@@ -3100,9 +3098,7 @@ script:
           lvc_end_shapes(canvas_obj);   // the labels wait for the line (lvc_texts below: the labels over the data)
 
           // --- Draw data line (direct pixels, one redraw of the canvas at the end) ---
-          if (id(glucose_history_count) < 2) { draw_marks(); lvc_texts(canvas_obj); lvc_done(canvas_obj); return; }
-
-          struct GraphPoint { int x; int y; int value; uint32_t ts; };
+          struct GraphPoint { int x; int y; int value; uint32_t ts; bool join; };   // join: the line goes on to the next point
           std::vector<GraphPoint> points;
           points.reserve(num_points);
 
@@ -3135,26 +3131,35 @@ script:
             gp.y = y;
             gp.value = glucose_val;
             gp.ts = ts;
+            gp.join = false;
             points.push_back(gp);
           }
 
           // Bresenham line drawing, twice, as the period graphs' mean line: the black underlay (each point's
-          // 2 x 2 pixels with a 1-pixel border, 4 px wide), then the white line on it (2 px thick)
-          if (points.size() >= 2) {
+          // 2 x 2 pixels with a 1-pixel border, 4 px wide), then the white line on it (2 px thick). A reading that the
+          // line joins to neither neighbor is a dot (glucocraft_panel_binary.h gc_draw_point)
+          {
             const lv_color_t line_color = lv_color_hex(0xFFFFFF), black = lv_color_hex(0x000000);
             auto pts_ts = [&points](int k) -> uint32_t { return points[k].ts; };
             const int np = (int) points.size();
-            for (int pass = 0; pass < 2; pass++)
-            for (size_t i = 0; i < points.size() - 1; i++) {
+            for (int i = 0; i + 1 < np; i++) {
               if (points[i].value == 0 || points[i+1].value == 0) continue;
               // No line across a gap (GlucoCraft's one gap rule, gc_units.h): an interval longer than max(15 min,
               // 3 x the reading interval around it) = missing data, a dead zone that stays empty; the reading
               // interval from the ring's own readings
-              if (gcu::is_gap(pts_ts, np, (int) i + 1)) continue;
+              if (gcu::is_gap(pts_ts, np, i + 1)) continue;
               // nor across a stretch of limit readings (they have no value; their marks are at the edge)
-              if (gc_crosses_run(runs, n_runs, points[i].ts, points[i + 1].ts)) continue;
-
+              if (gc_crosses_run(points[i].ts, points[i + 1].ts, true, live_run)) continue;
+              points[i].join = true;
+            }
+            for (int pass = 0; pass < 2; pass++)
+            for (int i = 0; i < np; i++) {
+              if (points[i].value == 0) continue;
               int x0 = points[i].x, y0 = points[i].y;
+              if (!points[i].join) {
+                if (i == 0 || !points[i - 1].join) gc_draw_point(canvas_obj, x0, y0, pass == 0);
+                continue;
+              }
               int x1 = points[i+1].x, y1 = points[i+1].y;
               int dx = abs(x1 - x0), dy = abs(y1 - y0);
               int sx = (x0 < x1) ? 1 : -1;
@@ -3200,12 +3205,7 @@ script:
                 lv_canvas_fill_bg(canvases[iteration], lv_color_hex(0x0a0a0a), LV_OPA_COVER);
                 const int CW = 550;
                 const int CH = 285;
-                // The stretches of limit readings in this graph's window (the full file's GCR1 block;
-                // glucocraft_panel_binary.h gc_limit_runs), filled once the window is known (below); the mean line
-                // breaks across them and their marks are drawn at the edge (marks)
-                static GcLimitRun runs[96];
-                int n_runs = 0;
-                uint32_t win_start = 0, win_s = 1;
+                uint32_t win_start = 0, win_s = 1;   // this graph's window, set once it is known (below)
 
                 // Helper: scan data arrays for min/max, return the auto-scaled range (15 % margins, centered)
                 // Uses slot_min/slot_max if available (captures full range including spikes)
@@ -3347,20 +3347,24 @@ script:
 
                   // Then the mean line (Bresenham), twice: the black underlay (each point's 2 x 2 pixels with a 1-pixel
                   // border, 4 px wide), then the white line on it (2 px thick: the pixel, the one right of it and the
-                  // one below it). A slot with data joins the next slot with data unless a gap lies between them
-                  // (GlucoCraft's one gap rule on the file's readings, backfill_load_period's join flags): a 5-minute
-                  // CGM that leaves slots empty stays one line, an interval longer than max(15 min, 3 x the reading
-                  // interval) breaks it.
-                  // the time at the start of a slot (the line between two slots breaks across a limit stretch)
-                  auto slot_t = [&](int k) -> uint32_t { return win_start + (uint32_t) (((uint64_t) k * win_s) / width); };
+                  // one below it). A slot with data joins the next slot with data unless a gap or a stretch of limit
+                  // readings lies between them (GlucoCraft's one gap rule on the file's readings,
+                  // backfill_load_period's join flags): a 5-minute CGM that leaves slots empty stays one line, an
+                  // interval longer than max(15 min, 3 x the reading interval) breaks it. A slot joined to neither
+                  // neighbor is a dot (glucocraft_panel_binary.h gc_draw_point).
                   auto mean_line = [&](bool underlay) {
-                    for (int i = 0; i < width - 1; i++) {
+                    bool joined = false;   // the line has come to this slot from the one before
+                    for (int i = 0; i < width; i++) {
                       if (data[i] == 0) continue;
                       int j = i + 1;
                       while (j < width && data[j] == 0) j++;
-                      if (j >= width || !join[i]) continue;
-                      if (gc_crosses_run(runs, n_runs, slot_t(i), slot_t(j + 1) - 1)) continue;
+                      const bool from_before = joined;
+                      joined = j < width && join[i];
                       int y0 = g2y((float)data[i], gmin, gmax);
+                      if (!joined) {
+                        if (!from_before) gc_draw_point(cv, i, y0, underlay);
+                        continue;
+                      }
                       int y1 = g2y((float)data[j], gmin, gmax);
                       int x0 = i, x1 = j;
                       int dx = abs(x1 - x0), dy = abs(y1 - y0);
@@ -3394,10 +3398,11 @@ script:
                   static const uint32_t HOURS[6] = {24, 168, 336, 720, 2160, 4320};   // the six graphs' windows
                   win_s = HOURS[iteration] * 3600;
                   win_start = now_ts > win_s ? now_ts - win_s : 0;
-                  n_runs = now_ts > 0 ? gc_limit_runs(win_start, now_ts, runs, 96, false, nullptr) : 0;
                 }
                 // the marks of the limit stretches at the graph's edge, after its data and before its labels
-                auto marks = [&](lv_obj_t* cv) { gc_draw_limit_marks(cv, runs, n_runs, win_start, win_s, CW, CH); };
+                auto marks = [&](lv_obj_t* cv) {
+                  if (now_ts > 0) gc_draw_limit_marks(cv, win_start, win_s, CW, CH, false, nullptr);
+                };
 
                 // ===== 24-HOUR GRAPH =====
                 if (iteration == 0) {

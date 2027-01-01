@@ -294,6 +294,7 @@ def _jinja() -> jinja2.Environment:
     )
     env.globals["states"] = _States()
     env.filters["timestamp_custom"] = _timestamp_custom
+    env.filters["regex_replace"] = lambda value, find="", replace="": re.sub(find, replace, str(value))
     return env
 
 

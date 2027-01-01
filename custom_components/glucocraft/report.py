@@ -36,9 +36,9 @@ Data rules are GlucoCraft's (one system with the Statistics page):
 
 Sections besides the summary: the high-glucose section (time above 180 / 250 at night and by day, highs_detail), the
 data quality page (sensor active per day, gaps, LO / HI readings, sensor changes and warm-ups, data_quality), the
-26-week weekly trend for the 90-day and 6-month reports (weekly_trend: the weekly statistics of
-statistics.compute_weekly_trends on the consensus ranges, with the enough-data rule: a week with less than 70 %
-sensor active has no values), the full report's summary of
+26-week weekly trend for the 90-day and 6-month reports (weekly_trend: each week a period of 7 local days on the
+consensus ranges, with the enough-data rule: a week with less than 70 % sensor active has no values), the full
+report's summary of
 the hypoglycemia events per period (low_event_summary), the share of the readings from the second source
 (second_source_share, for About This Report), and the two optional
 appendices: "Custom ranges and goals" (custom_appendix: the ranges and goals in the settings, met / not met only with
@@ -73,7 +73,7 @@ from .gaps import gap_threshold, local_intervals
 from .gaps import weights as gap_weights
 from .i18n import t
 from .regional import Regional, a1c_to_mmol_mol, month_year, weekday_name
-from .statistics import PeriodStats, compute_period_stats, compute_weekly_trends, enough_data, gmi_shown, sensor_active
+from .statistics import PeriodStats, compute_period_stats, enough_data, gmi_shown, sensor_active
 from .units import gmi_goal_mmol_mol, round_half_up, shown_against
 
 NO_PREVIOUS_DAYS = 180  # the 6-month report: no previous period
@@ -265,6 +265,20 @@ def _clipped(ts_list: list, iv: list, start_ts: int, end_ts: int):
         a, e = max(ts_list[k], start_ts), min(ts_list[k] + span, end_ts)
         if e > a:
             yield k, a, e
+
+
+def _window_stats(
+    readings: list, ts: list, iv: list, start_ts: int, end_ts: int, interval: int | None
+) -> PeriodStats | None:
+    """Return the statistics on the consensus ranges of the time from start_ts to end_ts (a day, a week), each reading
+    weighted by the seconds it represents inside it (_clipped). ts, iv: the readings' times and reading intervals
+    (_prepared). None without data."""
+    rs, w = [], []
+    for k, a, e in _clipped(ts, iv, start_ts, end_ts):
+        rs.append(readings[k])
+        w.append(float(e - a))
+    detected = int(interval or FALLBACK_INTERVAL_SECONDS)
+    return compute_period_stats(rs, "report", end_ts - start_ts, detected, weights=w, **AGP_RANGES)
 
 
 def minute_grid(
@@ -986,25 +1000,18 @@ def weekly_trend(
 ) -> list[dict]:
     """Return the weekly statistics of the `weeks` weeks of 7 days ending at end_local, oldest first.
 
-    The values are those of statistics.compute_weekly_trends (as the panels' weekly statistics), here on the consensus
-    ranges; end_local is the report's last midnight. Per week: time in range, CV, mean and sensor active. A week is a
-    period of its own: without enough data (sensor active at least 70 %, unrounded; ENOUGH_DATA_PCT) it has no values
-    (tir None; statistics.compute_weekly_trends gives no statistics for it) and keeps its sensor active, the time its
-    readings cover (_clipped; enough_data False); a week without data has neither (active None). Each week runs from
-    local midnight to local midnight, the dates its row is labeled with (167 or 169 hours across a daylight-saving
-    change).
+    On the consensus ranges; end_local is the report's last midnight. Per week: time in range, CV, mean and sensor
+    active. Each week runs from local midnight to local midnight, the dates its row is labeled with (167 or 169 hours
+    across a daylight-saving change). A week is a period of its own: every reading counts with the seconds it represents
+    inside the week (_window_stats), and one sum of these seconds gives both the sensor active shown and the enough-data
+    decision. Without enough data (sensor active at least 70 %, unrounded; ENOUGH_DATA_PCT) a week has no values (tir
+    None, enough_data False) and keeps its sensor active; a week without data has neither (active None).
     """
     bounds = [(end_local - timedelta(days=7 * (k + 1)), end_local - timedelta(days=7 * k)) for k in range(weeks)]
-    stats = compute_weekly_trends(
-        readings,
-        detected_interval=int(interval or FALLBACK_INTERVAL_SECONDS),
-        intervals=iv,
-        windows=[(int(a.timestamp()), int(b.timestamp())) for a, b in bounds],
-        **AGP_RANGES,
-    )
     ts, iv = _prepared(readings, interval, None, iv)
     out = []
-    for (start, end), s in zip(bounds, stats, strict=False):
+    for start, end in bounds:
+        s = _window_stats(readings, ts, iv, int(start.timestamp()), int(end.timestamp()), interval)
         row = {
             "week_end": (end - timedelta(days=1)).strftime("%Y-%m-%d"),
             "tir": None,
@@ -1013,11 +1020,9 @@ def weekly_trend(
             "active": None,
             "enough_data": False,
         }
-        wa, wb = int(start.timestamp()), int(end.timestamp())
-        covered = sum(e - a for _, a, e in _clipped(ts, iv, wa, wb))
-        if covered > 0:  # the week's sensor active, with or without enough data
-            row["active"] = _active_shown(sensor_active(covered, wb - wa))
-        if s is not None and s.sensor_active_ok:
+        if s is not None:  # the week's sensor active, with or without enough data
+            row["active"] = _active_shown(s.sensor_active_exact)
+        if enough_data(s):
             row.update(
                 {
                     "tir": _one_decimal(s.pct_time_in_target_range),
@@ -1364,7 +1369,7 @@ def daily_values(readings: list, interval: int, tz: tzinfo, days: int, now: floa
     /api/glucocraft/data?daily=N).
 
     Each mean weighs every reading by the seconds it represents in the day (the one gap rule, gaps.weights, as every
-    statistic: _clipped, statistics.compute_period_stats); the lowest and the highest value are those of the readings
+    statistic: _window_stats); the lowest and the highest value are those of the readings
     that represent time in the day, as stored. `readings` must reach at least a day before the first day, so that the
     reading interval of its first stretch is judged by the readings before it."""
     today = datetime.fromtimestamp(now, tz).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -1374,13 +1379,7 @@ def daily_values(readings: list, interval: int, tz: tzinfo, days: int, now: floa
         d0 = today - timedelta(days=k)
         a_ts, z_ts = int(d0.timestamp()), int((d0 + timedelta(days=1)).timestamp())
         z_ts = min(z_ts, int(now))  # today: the part of the day so far is the period its sensor active is judged by
-        rs, w = [], []
-        for i, a, e in _clipped(ts, iv, a_ts, z_ts):
-            rs.append(readings[i])
-            w.append(float(e - a))
-        st = compute_period_stats(
-            rs, "daily", z_ts - a_ts, int(interval or FALLBACK_INTERVAL_SECONDS), weights=w, **AGP_RANGES
-        )
+        st = _window_stats(readings, ts, iv, a_ts, z_ts, interval)
         shown = st if enough_data(st) else None
         out.append(
             {

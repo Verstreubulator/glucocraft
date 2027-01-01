@@ -307,7 +307,7 @@ async def _async_register_lovelace_resources(hass: HomeAssistant, base: str) -> 
     except Exception as err:  # noqa: BLE001 - the cards can be added by hand; setup must not fail over it
         _LOGGER.warning(
             "Could not auto-register Lovelace resources: %s. They can be added by hand in Settings > Dashboards > "
-            "Resources (with Advanced mode on in the user profile), each as a JavaScript module: %s",
+            "the menu (three dots) > Resources, each as a JavaScript module: %s",
             err,
             ", ".join(f"{UNVERSIONED_URL_BASE}/{card}" for card in CARD_FILES),
         )

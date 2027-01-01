@@ -137,9 +137,9 @@ history file, which the panel and the display card download every hour, so each 
 to an hour behind the current reading; the 24-hour numbers under the 24-hour graph come from the recent-readings file
 (every 5 minutes). No line is drawn across a gap: an interval between two readings that is longer than 15 minutes or
 three reading intervals, whichever is longer, the reading interval being the median of the 10 intervals before the
-reading. This method is a GlucoCraft rule ([DISPLAY_CONTRACT.md](DISPLAY_CONTRACT.md), Gap rule). Under
-each graph twelve statistics of the period: time in range (TIR), time in tight range (TITR), low, high, very low, very
-high, mean, standard deviation, CV, GMI, minimum and maximum. GMI is shown only for 14 days or more (the 6-hour to
+reading. This method is a GlucoCraft rule ([DISPLAY_CONTRACT.md](DISPLAY_CONTRACT.md), Gap rule). A reading that the
+line joins to neither neighbor is a dot. Under each graph twelve statistics of the period: time in range (TIR), time in
+tight range (TITR), low, high, very low, very high, mean, standard deviation, CV, GMI, minimum and maximum. GMI is shown only for 14 days or more (the 6-hour to
 7-day pages show the 14-day GMI, labeled GMI14d); GMI is not a laboratory A1C (Bergenstal et al., 2018). A minimum or
 maximum shows measured readings only; a reading at the sensor's limit has no value. For the time of such
 readings, a run of small marks is drawn along the bottom (LO) or top (HI) edge of the graph, in the very-low or very-high
@@ -349,7 +349,7 @@ shown the panel counts as an issue of the dashboard's Maintenance status ([DASHB
 
 ## Building a panel from the examples
 
-**What is needed:** ESPHome 2026.10 or later (the ESPHome Device Builder, or `pip install esphome`; the configurations
+**What is needed:** ESPHome 2026.10 or later, for the Waveshare ESP32-P4 7B 2026.11 or later (the ESPHome Device Builder, or `pip install esphome`; the configurations
 use its forms and were last built and installed with 2026.10.1), a board of one of the types above (another board needs a
 configuration of its own), a USB cable for the first flash, a 2.4 GHz Wi-Fi network through which the panel reaches
 Home Assistant (the example configurations connect over Wi-Fi), and GlucoCraft in Home Assistant.
@@ -575,8 +575,9 @@ configuration, and how to update the C6 once.
   esp_hosted 2.12.13 on the ESP32-C6 (the same version as the panel's host library), 2 of about 8 updates over Wi-Fi
   hung in one test series, while 10 plain restarts in a row were clean.
 - **The fix in the example configuration.** Before every restart through ESPHome (an update, the
-  Restart button, a settings change), the panel holds the ESP32-C6 in reset for 20 ms (`esphome: on_shutdown`, its
-  enable line GPIO54 low), so that the ESP32-C6 starts afresh with the ESP32-P4, as after removing the power. With it,
+  Restart button, a settings change), the panel holds the ESP32-C6 in reset for 20 ms as the last step, after Wi-Fi was
+  stopped (its enable line GPIO54 low), so that the ESP32-C6 starts afresh with the ESP32-P4, as after removing the
+  power. With it,
   16 updates over Wi-Fi in a row started cleanly on the development board. Keep the ESP32-C6's firmware up to date as
   well (below). Should the fault still occur, remove the power as above; a report with the panel's log helps.
 - **The first update from a firmware without this fix** still restarts through that earlier firmware: if that one

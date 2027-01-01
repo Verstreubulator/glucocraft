@@ -337,10 +337,12 @@ GlucoCraft rule, `const.EXPIRING_SOON_MINUTES`) decides only the status label an
 show without current data.
 
 **A warm-up ends by itself after 24 hours** (`coordinator.WARMUP_MAX_SECONDS`; GlucoCraft rule): a warm-up begins when
-the expiry moves more than a day later or the source sends a warm-up marker, and ends with the first reading measured
+the expiry moves more than a day later (in local date and time, so that the day of 25 hours when the clocks go back is
+one day) or the source sends a warm-up marker, and ends with the first reading measured
 after it began, or 24 hours after it began, whichever comes first; then the normal no-current-data rule, its words and
 its notice apply. A warm-up normally takes much less time than 24 hours, so a sensor that has not started is not
-shown as warming up for long.
+shown as warming up for long. A warm-up that began while the clock was ahead counts from the time the clock is right
+again.
 
 **A reading time ahead of the clock:** while the newest reading's own time is more than 5 minutes ahead of the clock
 (`coordinator.time_untrusted`, published as the attribute `time_untrusted` of `sensor.glucocraft_last_reading_time`),
@@ -411,10 +413,15 @@ additional smoothing (GlucoCraft rule); this is not a claim that its results are
 Adaptive smoothing (GlucoCraft rule; `coordinator.ADAPTIVE`), on each reading's own measurement time:
 1. the range (maximum − minimum) of the last 20 minutes: < 10 mg/dL, < 25 mg/dL, or more;
 2. smoothed level = the mean over 20 / 15 / 10 minutes (the steadier, the longer);
-3. slope (the rate of change the trend shows) = the change of that mean over the same window, per minute, capped at
-   3 / 5 / 8 mg/dL/min (`coordinator.slope`);
-4. 5-minute delta = the change of the smoothed level over 5 minutes (mg/dL, unrounded: each display rounds it once,
-   whole mg/dL or 0.1 mmol/L).
+3. slope (the rate of change the trend shows) = the difference between that mean and the mean of the preceding window
+   of the same length, per minute, capped at 3 / 5 / 8 mg/dL/min (`coordinator.slope`);
+4. 5-minute delta = the difference between that mean and the mean of the window of the same length that ends 5 minutes
+   earlier, per 5 minutes (mg/dL, unrounded: each display rounds it once, whole mg/dL or 0.1 mmol/L).
+
+Both differences are divided by the time between the mean measurement times of the two windows' readings, not by the
+nominal length: with a reading missing, or measured a few seconds early or late, the windows hold different numbers of
+readings, and the time between their means is not the nominal one. With readings at exact intervals and none missing
+both are the same. A reading at the sensor's limit (LO / HI) counts neither for the mean nor for its time.
 
 Why adaptive: a fixed short window follows every short dip and would turn it into a quickly falling or rising trend
 while the readings are steady.
@@ -688,7 +695,8 @@ reader that took the field as a signed 32-bit number would end in January 2038 (
 - **A wrong clock never deletes readings:** readings later than the system clock are kept. While the clock is more
   than 5 minutes earlier than the newest stored reading, no reading is stored, nothing is purged, the history import
   does not run and the status is *no current data*; the fixable Repairs issue `clock_behind` explains it, closes by
-  itself when the clock catches up, and lets the user discard the later readings (only on that confirmation). Once
+  itself when the clock catches up, and lets the user discard the later readings (only on that confirmation; every
+  statistic is then calculated again at once). Once
   the clock is no longer behind, or after that discard, the primary's readings refused meanwhile are imported from
   the recorder: only those measured after the newest stored reading at the first refusal, or after the discard
   (`coordinator.async_catch_up`, `storage.fill_after`); a reading without its own measurement time from that time
@@ -740,6 +748,8 @@ reader that took the field as a signed 32-bit number would end in January 2038 (
   that cannot be read is adopted all the same, and the first start reports it as a damaged readings file. A kept
   laboratory or sensor-event list that cannot be read is never deleted: the adoption renames it
   `<name>.corrupt-<epoch>` with a warning in the log, and `kept.discard` removes such copies too.
+- **In the order of arrival:** the readings are processed in the executor in the order in which they arrive
+  (`coordinator._queue_reading`), because a reading older than its source's last measurement is not stored.
 - **Saved at once:** each stored reading is appended and fsynced when it is stored; the coordinator's minute tick
   saves anything still unsaved, and so does Home Assistant's stop; the whole file is rewritten only for purges and for
   inserted or replaced readings.
@@ -1580,7 +1590,7 @@ The five example panel configurations (`glucocraft-*.yaml`), a starting configur
 |------|---------|
 | `LICENSE` | AGPL-3.0-only |
 | `hacs.json` | HACS / Marketplace manifest |
-| `.github/` | Issue forms, pull-request template, workflows (tests, HACS validation, hassfest) |
+| `.github/` | Issue forms, pull-request template, workflows (tests, upcoming releases, HACS validation, hassfest) |
 | `pyproject.toml`, `pytest.ini`, `requirements_test.txt`, `eslint.config.js`, `.editorconfig`, `.gitattributes`, `.gitignore` | Tool settings |
 
 ---

@@ -1,12 +1,15 @@
 # License: AGPL-3.0-only (LICENSE).
 """Fixtures and helpers of the tests on Home Assistant itself: the recorder (an in-memory database) and the persistent
 notifications, as every Home Assistant has them; a config folder of each test's own (GlucoCraft writes its readings
-file, exports and reports there); a source entity; the setup flow run to its end; the Configure screens, saved the way
-the frontend sends a form (every field with its shown value, changed fields on top)."""
+file, exports and reports there); the check that nothing went wrong in the log; a source entity; the setup flow run to
+its end; the Configure screens, saved the way the frontend sends a form (every field with its shown value, changed
+fields on top); and the helpers of Home Assistant's test harness, which the tests import from here."""
 
 from __future__ import annotations
 
+import importlib.util
 import logging
+import re
 from datetime import timedelta
 from typing import Any
 
@@ -16,27 +19,69 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, section
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 # The repository's custom_components folder, imported before Home Assistant mounts the test package's own one (the
 # repository root is on the path: pytest.ini)
 import custom_components  # noqa: F401
+
+# Home Assistant's own test harness, which exists from release 2026.12; the releases before it have the harness of the
+# project pytest-homeassistant-custom-component, with the same helpers (requirements_minimum.txt)
+if importlib.util.find_spec("pytest_homeassistant"):
+    from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
+else:
+    from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed  # noqa: F401
 
 DOMAIN = "glucocraft"
 SOURCE = "sensor.test_cgm_glucose"
 LAST_READING = "sensor.glucocraft_last_glucose_reading"
 
 
+# Home Assistant's two reports that a custom integration uses something in a way that will stop working: of its frame
+# helper ("Detected that custom integration 'glucocraft' ...") and of its deprecation helper ("The deprecated constant
+# X was used from glucocraft. ...")
+USAGE_REPORT = re.compile(rf"custom integration '{DOMAIN}'|^The deprecated .+ from {DOMAIN}\.")
+
+
+class ProblemLog(logging.Handler):
+    """Keeps the log's messages that no test may cause: an error of GlucoCraft, and a report of Home Assistant that
+    GlucoCraft uses something that will stop working."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """Keep the record's message when it is one of the two."""
+        message = record.getMessage()
+        error = DOMAIN in record.name and record.levelno >= logging.ERROR
+        if error or (record.name.startswith("homeassistant.") and USAGE_REPORT.search(message)):
+            self.messages.append(message)
+
+
+# From here on, not from the first test on: a use that Home Assistant reports while GlucoCraft's modules are imported
+# comes before any test, and Home Assistant reports each use only once (the first test then fails)
+PROBLEM_LOG = ProblemLog()
+logging.getLogger().addHandler(PROBLEM_LOG)
+
+
+@pytest.fixture
+def problems():
+    """The problems logged so far (ProblemLog); a test that causes one on purpose clears the list. Afterwards, once
+    Home Assistant has stopped (own_config_folder requests this fixture before hass): there are none."""
+    yield PROBLEM_LOG.messages
+    found = list(PROBLEM_LOG.messages)
+    PROBLEM_LOG.messages.clear()
+    assert not found, found
+
+
 @pytest.fixture(autouse=True)
-async def own_config_folder(recorder_mock, enable_custom_integrations, hass: HomeAssistant, tmp_path, caplog):
+async def own_config_folder(problems, recorder_mock, enable_custom_integrations, hass: HomeAssistant, tmp_path):
     """The recorder (requested before hass, as Home Assistant's fixtures require), custom_components/glucocraft from
     the repository and the persistent notifications; every file GlucoCraft writes goes to the test's own folder.
-    Afterwards: GlucoCraft logged no error."""
+    Afterwards: no problem in the log (problems)."""
     assert await async_setup_component(hass, "persistent_notification", {})
     hass.config.config_dir = str(tmp_path)
-    yield tmp_path
-    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR and "glucocraft" in r.name]
-    assert not errors, errors
+    return tmp_path
 
 
 def set_source(hass: HomeAssistant, value: Any = "120", unit: str | None = "mg/dL") -> None:

@@ -20,7 +20,7 @@
  * contrast.py); tests/test_card_shared_copies.py, test_frontend_consistency.py (gap rule), test_accessibility.py
  * (spoken text) and test_panel_contrast_rule.py (contrast) compare them.
  */
-const GCSHARED_VERSION = "0.0.2";
+const GCSHARED_VERSION = "0.0.3";
 
 if (!globalThis.glucocraftShared) {
   const gcT = (key, params) => globalThis.glucocraftI18n.t(key, params);
@@ -458,8 +458,29 @@ if (!globalThis.glucocraftShared) {
   };
   // true when a stretch of limit readings (runs: [[start, end, kind], ...]) lies between the times a and b: a graph's
   // line between two readings breaks there, as across a gap (the panels' gc_crosses_run), also when the stretch is
-  // shorter than a gap
-  const gcRunIn = (runs, a, b) => (runs || []).some((r) => r[0] <= b && r[1] >= a);
+  // shorter than a gap. A stretch ends at the time of the first measured reading after it, where the line goes on: the
+  // ends do not count
+  const gcRunIn = (runs, a, b) => (runs || []).some((r) => r[0] < b && r[1] > a);
+  /**
+   * Return the SVG of a glucose graph's line, white on a black underlay (without it: under false).
+   *
+   * points: [[x, y, first, last], ...] in time order, first / last the times of the point's first and last reading (last
+   * may be left out for a point of one reading). Two neighboring points are joined unless a gap or a stretch of limit
+   * readings lies between them. A point joined to neither neighbor is drawn as a dot: a path of one point draws nothing.
+   */
+  const gcLine = (points, gaps, runs, { under = true } = {}) => {
+    const joined = points.map(([, , from], i) => {   // to the point before
+      const [, , first, last = first] = points[i - 1] || [];
+      return i > 0 && !gcGapIn(gaps, last, from) && !gcRunIn(runs, last, from);
+    });
+    const path = points.map(([x, y], i) => `${joined[i] ? "L" : "M"}${x} ${y}`).join("");
+    const alone = points.filter((_, i) => !joined[i] && !joined[i + 1]);
+    const layer = (color, width, r, mark = "") => {
+      const line = `<path d="${path}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"${mark}/>`;
+      return (path ? line : "") + alone.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${color}"${mark}/>`).join("");
+    };
+    return (under ? layer("#000000", 4, 3, ' data-under="1"') : "") + layer("#fff", 2, 2);
+  };
   // the first index with ts[i] >= x (ts sorted by time); binary search
   const first = (ts, x) => { let lo = 0, hi = ts.length; while (lo < hi) { const m = (lo + hi) >> 1; if (ts[m] < x) lo = m + 1; else hi = m; } return lo; };
 
@@ -801,7 +822,7 @@ if (!globalThis.glucocraftShared) {
     setTimeZone, zoneParts, zoneHourStart, zoneTime, zoneDate, sameZoneDay,
     p2, clock, hour, clockStr, hourLabel, monthName, weekdayName, dayMonth, numDate, esc, unesc, gcPlainClick, gcNavigate,
     gcSpeakNumber, gcSpeakUnit, gcSpeak, gcSpeakA1c, gcSpeakAge, gcSpeakTrend, gcSpeakLimit, gcLimitDuration, gcLimitParts, gcLimitSaid, gcSpeakText, gcRender, gcFocusKey, gcRefocus,
-    GAP_WINDOW, gcGapThreshold, gcGapThrAt, gcGaps, gcGapIn, gcRunIn, first, gcFit, gcGridStep, gcRangeAreas, gcRangeBands, LIMIT_MARK, gcLimitMarks, ZONE_DEFAULT,
+    GAP_WINDOW, gcGapThreshold, gcGapThrAt, gcGaps, gcGapIn, gcRunIn, gcLine, first, gcFit, gcGridStep, gcRangeAreas, gcRangeBands, LIMIT_MARK, gcLimitMarks, ZONE_DEFAULT,
     gcPalette, gcContrast,
     gcOnColor, css, parseGlu2, gcFile, gcFileFailed, gcNewFailure,
   });

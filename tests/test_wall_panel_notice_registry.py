@@ -3,14 +3,16 @@
 
 Rules under test: the panels are the devices of the ESPHome config entries (dr.async_entries_for_config_entry; the
 registry's devices mapping is deprecated in Home Assistant); a GlucoCraft panel is a device with the manufacturer
-"glucocraft" that is not GlucoCraft's own device; the square panel's model "guition4848s040-480x480" is square,
-480 x 480.
+"glucocraft" that is not GlucoCraft's own device and not a child device (Home Assistant deprecates reading a child
+device's manufacturer, so it is not read); a panel whose device is disabled is not checked for older firmware; the
+square panel's model "guition4848s040-480x480" is square, 480 x 480.
 """
 
 from __future__ import annotations
 
 import types
 
+import pytest
 from glucocraft import panel_notice as pn
 from glucocraft.const import DISPLAY_CARD_RECTANGULAR, DISPLAY_CARD_SQUARE, DOMAIN
 
@@ -44,6 +46,33 @@ def test_the_panels_are_the_esphome_entries_devices(monkeypatch):
     assert set(asked) == {"esphome"}
 
 
+class _ChildDevice:
+    """A child device in the registry: its own fields only; reading its manufacturer is deprecated."""
+
+    id = "child"
+    parent_device_id = "sq"
+    identifiers = frozenset()
+
+    @property
+    def manufacturer(self):
+        raise AssertionError("the manufacturer of a child device was read")
+
+
+@pytest.mark.parametrize("action", ["create", "update"])
+def test_an_update_of_a_child_device_concerns_no_panel_and_reads_no_manufacturer(monkeypatch, action):
+    devices = {"child": _ChildDevice(), "sq": _device("sq", "glucocraft", "guition4848s040-480x480")}
+    registry = types.SimpleNamespace(async_get=devices.get)
+    monkeypatch.setattr(pn.dr, "async_get", lambda h: registry, raising=False)
+
+    def concerns(device_id):
+        return pn._concerns_panels(None, types.SimpleNamespace(data={"action": action, "device_id": device_id}))
+
+    assert concerns("child") is False
+    assert concerns("sq") is True  # the panel itself, on a Home Assistant without child devices as well
+    devices["sq"].parent_device_id = None
+    assert concerns("sq") is True
+
+
 def test_the_square_panel_model_is_square():
     assert pn.panel_shape("guition4848s040-480x480") == (DISPLAY_CARD_SQUARE, "480 × 480")
     assert pn.panel_shape("waveshare-p4-7b-1024x600") == (DISPLAY_CARD_RECTANGULAR, "1024 × 600")
@@ -56,9 +85,13 @@ def test_a_panel_is_older_when_its_firmware_is_older_than_this_versions_configur
     assert pn.firmware_version("ESPHome 2026.12.1") is None and pn.firmware_version("") is None
     monkeypatch.setattr(pn, "PANEL_CONFIGURATIONS_VERSION", "0.0.63")
 
-    def dev(device_id, version, name_by_user=None):
+    def dev(device_id, version, name_by_user=None, disabled_by=None):
         return types.SimpleNamespace(
-            id=device_id, sw_version=version, name=device_id.title(), name_by_user=name_by_user
+            id=device_id,
+            sw_version=version,
+            name=device_id.title(),
+            name_by_user=name_by_user,
+            disabled_by=disabled_by,
         )
 
     panels = {
@@ -67,6 +100,7 @@ def test_a_panel_is_older_when_its_firmware_is_older_than_this_versions_configur
         "same": dev("same", "0.0.63 (ESPHome 2026.12.1)"),
         "newer": dev("newer", "0.0.100 (ESPHome 2026.12.1)"),  # a development build: not older
         "none": dev("none", None),  # no version: nothing to compare
+        "off": dev("off", "0.0.9 (ESPHome 2026.10.1)", disabled_by="user"),  # disabled: it does not connect
     }
     monkeypatch.setattr(pn, "_panels", lambda hass: panels)
     assert pn.older_panels(None) == {"old": ("Panel one", "0.0.62"), "older": ("Older", "0.0.9")}

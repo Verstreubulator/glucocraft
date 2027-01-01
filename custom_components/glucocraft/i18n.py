@@ -24,8 +24,9 @@ GLUCOCRAFT_LANGUAGE overrides the language for development (the pseudo-localised
 setting and is never shown to users.
 
 Loading: async_setup(hass) reads the files once in the executor (no file access in the event loop) and keeps the
-merged catalogue; t() and tp() then only look keys up. Code that runs before any setup (the tests, a first settings
-screen) loads English on first use.
+merged catalogue; t() and tp() then only look keys up. Everything that Home Assistant can start before a setup and
+that reads a text calls it first: the setup, the settings screens and the removal. Without it (the tests), English is
+loaded on first use.
 """
 
 from __future__ import annotations

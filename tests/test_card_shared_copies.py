@@ -68,7 +68,7 @@ SHARED_DEFINITIONS = (
     "const unesc = ", "const gcFit = ", "const gcGridStep = ", "const gcGapThreshold = ", "const GMI = ",
     "const gmiMmolToPct = ", "const GC_CONS_GOAL = ", "const gcMeets = ", "const gcNavigate = ", "const gcPlainClick = ",
     "const gcFileFailed = ", "const gcNewFailure = ", "const CONS_RANGES = ", "const STALE_DEFAULT_MIN = ",
-    "const gcCap = ", "const gcRefocus = ",
+    "const gcCap = ", "const gcRefocus = ", "const gcLine = ",
 )  # fmt: skip
 
 
@@ -371,7 +371,8 @@ ELEMENTS = {
 def test_each_card_file_loads_on_its_own_with_the_language_and_shared_modules(name, tmp_path):
     """A card added alone as a resource: the folder holds only it, glucocraft-i18n.js and glucocraft-shared.js; the card
     file imports both by their paths next to its own URL and defines its elements. Loading the shared module a second
-    time (another card file, another path) keeps the first instance."""
+    time (another card file, another path) keeps the first instance. The script ends itself: a card without its texts
+    goes on trying to read the language file, as in a browser."""
     for f in (f"glucocraft-{name}.js", "glucocraft-i18n.js", "glucocraft-shared.js"):
         (tmp_path / f).write_text((WWW / f).read_text(encoding="utf-8"), encoding="utf-8")
     other = tmp_path / "other"
@@ -384,7 +385,7 @@ def test_each_card_file_loads_on_its_own_with_the_language_and_shared_modules(na
         + "const first = globalThis.glucocraftShared;\n"
         + f"await import({json.dumps(again)});\n"
         + "process.stdout.write('\\u0001' + JSON.stringify({ defined, same: globalThis.glucocraftShared === first, "
-        + "i18n: !!globalThis.glucocraftI18n, frozen: Object.isFrozen(first) }));\n"
+        + "i18n: !!globalThis.glucocraftI18n, frozen: Object.isFrozen(first) }), () => process.exit(0));\n"
     )
     got = node_json(src, prelude=False)
     assert got["same"] and got["i18n"] and got["frozen"]

@@ -286,6 +286,28 @@ def test_weeks_without_enough_data_keep_their_sensor_active():
     ]
 
 
+def test_no_week_with_enough_data_has_no_weekly_charts_in_the_pdf():
+    # four days of readings (4 / 7 = 57.1% of the last week): the table states it; no chart, so no chart title either
+    def texts(first_day):
+        rd = readings(local(2026, 10, first_day), local(2026, 10, 22))
+        rp = P.Report(with_page_keys(R.build_report(rd, 300, LA, 90, False, [], now=NOW), 90), True)
+        rp.new_page()
+        rp.outline = lambda *a: None  # the bookmarks need the headings before this section
+        top, drawn = rp.y, []
+        rp.text = lambda x, y, s, *a, **k: drawn.append(s)
+        rp.weekly_trend()
+        for page in rp.pages:
+            for fn in page:
+                fn()
+        return drawn, top - rp.y
+
+    titles = {i18n.t("report.weekly.chart.tir"), i18n.t("report.weekly.chart.cv")}
+    (short, short_h), (long, long_h) = texts(18), texts(1)
+    assert titles <= set(long) and not titles & set(short)
+    assert "57.1%" in short and "-" in short
+    assert long_h - short_h == pytest.approx(16 + 70 + 16)  # the charts' area is not left blank
+
+
 def test_one_sensor_active_everywhere_and_the_report_keys_that_are_shown():
     # 2015 five-minute readings in 14 days = 49.975%: one rule now (70%), so 50.0 on every surface, the custom
     # appendix included (it showed 50% beside 49.98% elsewhere)

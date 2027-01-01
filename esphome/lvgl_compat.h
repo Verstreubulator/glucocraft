@@ -174,6 +174,9 @@ inline void lvc_draw_line(lv_obj_t *canvas, lv_point_t *points, uint32_t count,
 // (each of which also invalidates the whole canvas - a 480x189 band fill would take ~91,000 of them, and the weekly
 // pages would load slowly). opa defaults to cover, an opaque fill; a translucent fill (the graph bands' 60 %) is
 // blended over the canvas by the draw layer.
+// An opaque fill is given as LV_OPA_MAX, from which on LVGL's software drawing covers fully: the same color. Above it,
+// LVGL gives the fill to the ESP32-P4's graphics unit (PPA; ESPHome 2026.12 and newer), which refuses a canvas whose
+// buffer size is not a multiple of 64 bytes and then draws nothing: no grid lines, borders or dots.
 inline void lvc_fill_rect(lv_obj_t *canvas, int32_t x, int32_t y, int32_t w, int32_t h, lv_color_t color,
                           lv_opa_t opa = LV_OPA_COVER) {
   if (w <= 0 || h <= 0) return;
@@ -183,7 +186,7 @@ inline void lvc_fill_rect(lv_obj_t *canvas, int32_t x, int32_t y, int32_t w, int
   lv_draw_rect_dsc_t dsc;
   lv_draw_rect_dsc_init(&dsc);
   dsc.bg_color = color;
-  dsc.bg_opa = opa;
+  dsc.bg_opa = opa < LV_OPA_MAX ? opa : (lv_opa_t) LV_OPA_MAX;
   dsc.radius = 0;
   dsc.border_width = 0;
   lv_area_t area = {x, y, x + w - 1, y + h - 1};

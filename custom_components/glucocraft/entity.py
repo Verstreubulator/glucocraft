@@ -8,10 +8,8 @@ integrations; it is not hardware). Every sensor and binary sensor belongs to it.
 
 from __future__ import annotations
 
-from typing import Any
-
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.helpers.device_registry import DeviceEntryType
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
@@ -20,18 +18,18 @@ from .entity_ids import ID_PREFIX
 from .i18n import t
 
 
-def device_info(coordinator: GlucoCraftCoordinator) -> dict[str, Any]:
+def device_info(coordinator: GlucoCraftCoordinator) -> DeviceInfo:
     """The one GlucoCraft device of the coordinator's entry. Its software version is the integration version from
     manifest.json (coordinator.integration_version, set before the platforms create the entities), the same for the
     sensors and the binary sensors."""
-    return {
-        "identifiers": {(DOMAIN, coordinator.entry_id)},
-        "name": "GlucoCraft",
-        "manufacturer": "GlucoCraft",
-        "model": t("entity.device.model"),
-        "entry_type": DeviceEntryType.SERVICE,
-        "sw_version": coordinator.integration_version or None,
-    }
+    return DeviceInfo(
+        identifiers={(DOMAIN, coordinator.entry_id)},
+        name="GlucoCraft",
+        manufacturer="GlucoCraft",
+        model=t("entity.device.model"),
+        entry_type=DeviceEntryType.SERVICE,
+        sw_version=coordinator.integration_version or None,
+    )
 
 
 class GlucoCraftEntity(CoordinatorEntity[GlucoCraftCoordinator]):

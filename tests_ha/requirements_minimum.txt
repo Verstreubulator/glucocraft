@@ -1,6 +1,8 @@
 # The tests on Home Assistant itself (tests_ha/), on the oldest Home Assistant that GlucoCraft supports (hacs.json:
-# 2026.3.1, the oldest release the test harness exists for). Used as tests_ha/requirements.txt is (see there).
+# 2026.3.1, the oldest release the test harness exists for). Used as tests_ha/requirements.txt is (see there); Home
+# Assistant's own harness exists only from release 2026.12, so this is the one of the project that made it before.
 pytest-homeassistant-custom-component==0.13.317  # Home Assistant 2026.3.1 and its test harness
 home-assistant-frontend==20260304.0  # the frontend of that release
 reportlab==4.2.5  # GlucoCraft's own requirement (manifest.json)
-habluetooth==5.8.0  # the version Home Assistant 2026.3.1 ships (see requirements.txt)
+habluetooth==5.8.0  # the version Home Assistant 2026.3.1 ships (its package_constraints.txt); the test harness
+                    # patches it, and pip would otherwise install the newest, which the harness may not fit

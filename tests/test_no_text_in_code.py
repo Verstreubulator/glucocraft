@@ -57,7 +57,7 @@ PY_ALLOWED = {
     ("limits.py", "^(?:above|over|more than|greater than|higher than|>)"): "a pattern reading a CGM integration's text",
     ("notification.py", "Battelino et al., 2019"): "an author-date citation",
     ("panel_feed.py", "GlucoCraft panel feed"): "the webhook's name in Home Assistant's webhook registry",
-    ("report_pdf.py", "American Diabetes Association Professional Practice Committee for Diabetes, 2026"): "citation",
+    ("report_pdf.py", "American Diabetes Association Professional Practice Committee for Diabetes, 2027"): "citation",
     ("report_pdf.py", "GlucoCraft · "): "the product name before the canonical copyright line",
     ("report_pdf.py", r"(\d+(?:–\d+)?) mg/dL"): "a pattern of the unit pairs",
     ("report_pdf.py", r"\2 mmol/L (\1 mg/dL)"): "the unit pair reordered (unit symbols)",

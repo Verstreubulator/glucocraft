@@ -704,6 +704,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     Home Assistant itself removes the entities, the device and the entry afterwards, so the entities are still in the
     registry here. There is one entry (single_config_entry).
     """
+    # the notice's texts: an entry that was never set up in this run of Home Assistant (disabled) has not loaded them
+    await async_setup_language(hass)
     entity_ids = sorted(e.entity_id for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id))
     await _async_clear_recorder(hass, entity_ids)
     kept = False

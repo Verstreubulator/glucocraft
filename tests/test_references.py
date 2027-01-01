@@ -87,6 +87,31 @@ def test_every_documentation_citation_has_an_entry_and_every_entry_is_cited():
     assert used == set(REFS), set(REFS) - used
 
 
+def test_the_libre_measurement_ranges_cite_a_dated_document():
+    """The ranges of the FreeStyle Libre 2 and 3 systems, inside and outside the United States and Canada, stand in one
+    dated manual with a document number, not on a web page whose text can change."""
+    rows = re.findall(r"<tr><td>FreeStyle Libre 2 and 3 systems \(.*?</tr>", DOC_TEXT)
+    assert len(rows) == 2
+    for row in rows:
+        ids = re.findall(r"\{(?:cite|ref):(\w+)", row)
+        assert ids and all(re.search(r", 20\d\d[a-z]?$", REFS[i][0]) and "ART" in REFS[i][2] for i in ids), row
+
+
+def test_the_works_of_one_author_and_year_carry_letters_in_the_order_of_their_titles():
+    groups = {}
+    for label, _full, text in REFS.values():
+        m = re.fullmatch(r"(.*), (\d{4}|n\.d\.)(?:-?([a-z]))?", label)
+        title = re.search(r"\. <i>(.*?)</i>", text)
+        if m and title:
+            groups.setdefault((m.group(1), m.group(2)), []).append((title.group(1).lower(), m.group(3)))
+    for group, works in groups.items():
+        letters = [letter for _title, letter in sorted(works)]
+        if len(works) > 1:
+            assert letters == [chr(ord("a") + i) for i in range(len(works))], group
+        else:
+            assert letters == [None], group
+
+
 def test_the_pdf_lists_exactly_the_works_it_cites_with_the_documentation_entries():
     src = Path(P.__file__).read_text(encoding="utf-8")
     src = src[: src.index("REFERENCES = (")] + src[src.index("\n)\n", src.index("REFERENCES = (")) :]
@@ -117,11 +142,14 @@ def test_the_readme_lists_exactly_the_works_it_cites():
 
 
 def test_the_quotations_carry_locators_and_the_exact_words():
-    # the ADA Standards 2026, Section 6, Glycemic Assessment by A1C, para. 1 (the online text, unpaginated): "A1C
-    # reflects average glycemia over approximately 2–3 months." (the 2025 edition has it on p. S129)
-    assert 'approximately 2–3 months" {cite:ada2026|Glycemic Assessment by A1C section, para. 1}' in DOC_TEXT
+    # the ADA Standards 2027, Section 6, Glycemic Assessment by A1C, para. 1 (the online text, unpaginated): "A1C
+    # reflects average glycemia over ∼2–3 months."
+    assert (
+        'reflects average glycemia" over about 2 to 3 months {cite:ada2027|Glycemic Assessment by A1C section, para. 1}'
+        in DOC_TEXT
+    )
     assert "2-3 months" not in DOC_TEXT
-    assert "{cite:ada2025|p. S130}" in DOC_TEXT and "{cite:battelino2023|p. 42}" in DOC_TEXT
+    assert "{cite:battelino2023|p. 42}" in DOC_TEXT
     assert "{cite:nathan2014|EDIC/Metabolic Memory section, para. 1}" in DOC_TEXT
     assert "{cite:laiteerapong2019|Abstract, para. 1}" in DOC_TEXT
     # no page number inside a reference entry (the locator belongs in the citation)

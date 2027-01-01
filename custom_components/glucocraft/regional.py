@@ -46,12 +46,114 @@ DEC_CHOICES = {DEC_POINT: ".", DEC_COMMA: ","}  # resolved: "." or ","
 A1C_PERCENT, A1C_MMOL_MOL, A1C_BOTH = "percent", "mmol_mol", "both"
 PAPER_LETTER, PAPER_A4 = "letter", "a4"
 
-# CLDR timeData: regions whose preferred hour cycle is 12-hour ("h")
-COUNTRIES_12H = frozenset({"US", "CA", "AU", "NZ", "IN", "PH", "PK", "BD", "EG", "SA"})
+# CLDR 49 timeData: the regions whose preferred hour cycle is 12-hour ("h")
+COUNTRIES_12H = frozenset(
+    {
+        "AE",
+        "AG",
+        "AL",
+        "AS",
+        "AU",
+        "BB",
+        "BD",
+        "BH",
+        "BM",
+        "BN",
+        "BO",
+        "BS",
+        "BT",
+        "CA",
+        "CO",
+        "CR",
+        "CU",
+        "CY",
+        "DJ",
+        "DM",
+        "DO",
+        "DZ",
+        "EC",
+        "EG",
+        "EH",
+        "ER",
+        "ET",
+        "FJ",
+        "FM",
+        "GD",
+        "GH",
+        "GM",
+        "GR",
+        "GT",
+        "GU",
+        "GY",
+        "HK",
+        "HN",
+        "IN",
+        "IQ",
+        "JM",
+        "JO",
+        "KH",
+        "KI",
+        "KN",
+        "KP",
+        "KR",
+        "KW",
+        "KY",
+        "LB",
+        "LC",
+        "LR",
+        "LS",
+        "LY",
+        "MH",
+        "MO",
+        "MP",
+        "MR",
+        "MW",
+        "MX",
+        "MY",
+        "NA",
+        "NI",
+        "NZ",
+        "OM",
+        "PA",
+        "PE",
+        "PG",
+        "PH",
+        "PK",
+        "PR",
+        "PS",
+        "PW",
+        "QA",
+        "SA",
+        "SB",
+        "SD",
+        "SG",
+        "SL",
+        "SO",
+        "SS",
+        "SV",
+        "SY",
+        "SZ",
+        "TC",
+        "TD",
+        "TN",
+        "TO",
+        "TT",
+        "TW",
+        "UM",
+        "US",
+        "VC",
+        "VE",
+        "VG",
+        "VI",
+        "VU",
+        "WS",
+        "YE",
+    }
+)
 # short date order (CLDR short date patterns)
 COUNTRIES_MDY = frozenset({"US", "PH", "PR", "GU", "VI", "AS", "MP", "UM", "FM", "MH", "PW"})
 COUNTRIES_YMD = frozenset({"CN", "JP", "KR", "KP", "TW", "MN", "HU", "LT", "SE", "CA", "ZA", "IR", "BT"})
-# CLDR weekData firstDay (Monday = "001", the default): the Sunday, Saturday and Friday (Maldives) regions
+# CLDR 49 weekData firstDay (Monday = "001", the default): the Sunday, Saturday and Friday (Maldives) regions
 COUNTRIES_SUNDAY = frozenset(
     {
         "AG",
@@ -74,6 +176,7 @@ COUNTRIES_SUNDAY = frozenset(
         "ID",
         "IL",
         "IN",
+        "IS",
         "JM",
         "JP",
         "KE",
@@ -111,9 +214,7 @@ COUNTRIES_SUNDAY = frozenset(
         "ZW",
     }
 )
-COUNTRIES_SATURDAY = frozenset(
-    {"AE", "AF", "BH", "DJ", "DZ", "EG", "IQ", "IR", "JO", "KW", "LY", "OM", "QA", "SD", "SY"}
-)
+COUNTRIES_SATURDAY = frozenset({"AF", "BH", "DJ", "DZ", "EG", "IQ", "IR", "JO", "KW", "LY", "OM", "QA", "SD", "SY"})
 COUNTRIES_FRIDAY = frozenset({"MV"})
 # CLDR decimal symbol of each country's main locale: a comma in these countries, a point elsewhere
 COUNTRIES_DECIMAL_COMMA = frozenset(

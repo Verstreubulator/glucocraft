@@ -140,7 +140,7 @@ def test_gap_rule_and_helpers_are_one_implementation():
     for name, js in FILES.items():
         assert "GAP_FLOOR_S" not in js, name  # the report page uses the backend's daily_breaks
     for js in (CARD, UI):
-        assert "gcGaps, gcGapIn, gcRunIn, first, gcRangeAreas" in js.split("} = globalThis.glucocraftShared;", 1)[0]
+        assert "gcGaps, gcLine, first, gcRangeAreas" in js.split("} = globalThis.glucocraftShared;", 1)[0]
         assert "const gcRunIn" not in js  # the line's break across a stretch of limit readings: the shared one
     assert SHARED.count("const gcRunIn = ") == 1
     # one name for the decimal-separator setting: the shared settings' dec
@@ -338,7 +338,7 @@ def test_cited_wording_of_the_findings():
     assert "GlucoCraft is designed to return to" in i18n_text("ui.banner.second_source.text")
     assert "provides these alarms" not in d  # no paragraph about the regulators
     assert "clinically meaningful for an individual trial participant" in d
-    assert "without severe hypoglycemia or frequent hypoglycemia affecting health or quality of life" in d
+    assert "especially those with a low risk of hypoglycemia {cite:ada2027|Recommendation 6.4a}" in d
     assert "{cite:battelino2023|p. 49}" in d
     assert DOCS.count("Neil, H. A. W.") == 2  # two reference entries
     assert d.count("show the words <i>No current data</i> in place of the glucose value, never a number") == 1
@@ -450,7 +450,10 @@ def test_gri_zones_are_quintiles_and_the_value_mapping_a_glucocraft_rule():
     # the dashboard cards show no GRI zone: they name the CGM Report, which shows it
     ui = _flat(MINE["ui"])
     assert "zones A (0–20) to E (81–100)" not in ui and "quintiles" not in ui
-    assert "GRI is shown for periods of 14 days or more; shorter periods show ---." in ui
+    assert (
+        "GRI is shown for periods of 14 days or more with at least 70% sensor active, as GMI; other periods show ---."
+        in ui
+    )
     assert "The CGM Report shows the GRI with its zone." in ui
 
 

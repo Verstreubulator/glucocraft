@@ -3,10 +3,11 @@
 #   python -m pip install -r requirements_test.txt
 #   python -m pytest
 #   ruff check .
-pytest==9.1.1
-PyYAML==6.0.3
+pytest==9.2.0
+PyYAML==6.0.5
 Jinja2==3.1.6
-pikepdf==10.17.0
-pypdf==6.21.4
+pikepdf==10.19.0
+pypdf==7.2.0
 reportlab==4.2.5
-ruff==0.17.2
+ruff==0.17.8
+tzdata==2026.6; sys_platform == "win32"  # the time zones, which Windows does not have

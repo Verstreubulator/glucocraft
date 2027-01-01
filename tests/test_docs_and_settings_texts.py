@@ -13,6 +13,10 @@
 - The Glossary has an entry, with a link to the defining section, for each term the screens show.
 - The history import is described as the code does it: at every start with fewer than 100 readings stored.
 - The printer certificate caveat stands in the setting, the Documentation's printing text and Troubleshooting.
+- The menu paths of Home Assistant are right on the oldest supported release and on the current one: a menu renamed
+  between the two is named in both forms, and a condition that no longer applies is not stated.
+- The GRI notes state the condition of statistics.gri_shown; the export action's description names the two glucose
+  columns of the file.
 - The settings texts carry each fact once: the sensor-limit explanation in the screen description, each field its
   own fact with the Documentation pointer; the facts moved out are in the Documentation.
 """
@@ -337,3 +341,59 @@ def test_the_notification_titles_are_named():
 def test_the_gmi_condition_is_not_repeated_in_about_this_report():
     assert "GMI is shown only" not in REPORT["report.about.data.body"]
     assert "GMI" in REPORT["report.metrics.sources"] or "GMI" in REPORT["report.context.sufficiency"]
+
+
+# ------------------------------------------------------------------------------------- Home Assistant's own menus
+def _menu_texts() -> dict[str, str]:
+    """The published texts that lead a user through Home Assistant's menus."""
+    texts = _published()
+    texts["translations/en.json"] = (PKG / "translations" / "en.json").read_text(encoding="utf-8")
+    texts["SCREEN_READER_TEST_SCRIPT.md"] = (REPO / "docs" / "SCREEN_READER_TEST_SCRIPT.md").read_text(encoding="utf-8")
+    return {name: _plain(re.sub(r"</?[bi]>", "", text)) for name, text in texts.items()}
+
+
+@pytest.mark.parametrize("name", sorted(_menu_texts()))
+def test_the_menu_paths_are_right_on_every_supported_home_assistant(name):
+    text = _menu_texts()[name]
+    # "Developer tools" is the name before Home Assistant 2026.8, "Tools" the name since: always both, in this order
+    both = (
+        r"Settings > Tools \(before Home Assistant 2026\.8: Developer tools\) > (?:States|Statistics|Actions)"
+        r"|Settings > Tools > (\w+), before Home Assistant 2026\.8 Settings > Developer tools > \1"
+    )
+    rest = re.sub(both, "", text)
+    assert not re.search(r"Developer tools( >|\))|Settings > Tools", rest)
+    # the dashboard resources need no Advanced mode, and the page with the time zone is Home information
+    assert "Advanced mode" not in text
+    assert "System > General" not in text
+
+
+# ------------------------------------------------------------------------------------- what the texts say of the code
+@pytest.mark.parametrize("key", ["ui.note.gri_zones", "ui.statistics.note.gri"])
+def test_the_gri_notes_state_the_condition_of_the_code(key):
+    from types import SimpleNamespace
+
+    from glucocraft.statistics import gri_shown
+
+    def shown(days: int, enough: bool) -> bool:
+        return gri_shown(SimpleNamespace(gri=20.0, sensor_active_ok=enough), days * 86400) is not None
+
+    assert shown(14, True) and not shown(13, True) and not shown(14, False)
+    note = json.loads((PKG / "i18n" / "en" / "frontend.json").read_text(encoding="utf-8"))[key]
+    assert "for periods of 14 days or more with at least 70% sensor active" in note
+    assert "less than 70%" not in note
+
+
+def test_the_export_description_names_the_glucose_columns_of_the_file():
+    import yaml
+    from glucocraft.export import READING_COLUMNS
+
+    english = json.loads((PKG / "translations" / "en.json").read_text(encoding="utf-8"))
+    services = yaml.safe_load((PKG / "services.yaml").read_text(encoding="utf-8"))
+    units = {"glucose_mg_dl": "mg/dL", "glucose_mmol_l": "mmol/L"}
+    named = " and in ".join(units[c] for c in READING_COLUMNS if c.startswith("glucose"))
+    for text in (
+        STRINGS["services"]["export_csv"]["description"],
+        english["services"]["export_csv"]["description"],
+        services["export_csv"]["description"],
+    ):
+        assert f"the value in {named}," in text and "display unit" not in text

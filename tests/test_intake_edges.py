@@ -13,6 +13,8 @@ Rules under test:
   stored reading: a clock far ahead never refuses the source's correctly timed readings. Exactly 24 hours is kept.
 - A refused reading, a time attribute without a usable time and a state that is no reading are logged once per source
   and kind (INFO, the source's role, never its entity id), again only after the source's next good reading of the kind.
+- Readings are processed in the order of their arrival, whichever executor thread runs first: at a state change, at a
+  repeated state and at setup.
 - A reading measured before the warm-up started does not end it, not even one second before.
 - A readings file of a newer format version is neither read nor written; a Repairs notice says so.
 - The CGM Report's cache key changes when a reading up to the report's last reading is replaced, inserted or removed,
@@ -50,6 +52,7 @@ from glucocraft.units import round_half_up
 
 from conftest import REPO, add_reading
 from test_data_path import source_coordinator, state
+from test_settings_harness import entry, make_hass
 
 PKG = REPO / "custom_components" / "glucocraft"
 DAY = 86400
@@ -483,6 +486,120 @@ class TestReadingLock:
         monkeypatch.setattr(init, "export_message", lambda result: "saved")
         asyncio.run(init._handle_export(_action_hass(tmp_path), types.SimpleNamespace(data={})))
         assert seen == [(False, 3)]
+
+
+# ------------------------------------------------------------------------------------------------ order of arrival
+class TestOrderOfArrival:
+    def _waiting_jobs(self, c):
+        """Collect the executor jobs instead of running them: the test then runs them in the order it chooses."""
+        jobs = []
+        c.hass.async_add_executor_job = lambda fn, *args: jobs.append(lambda: fn(*args))
+        c.hass.loop = types.SimpleNamespace(call_soon_threadsafe=lambda fn, *args: None)
+        return jobs
+
+    @staticmethod
+    def _event(value, measured=None, **data):
+        attributes = {"unit_of_measurement": "mg/dL"}
+        if measured is not None:
+            attributes["measured_at"] = datetime.fromtimestamp(measured, UTC).isoformat()
+        new = types.SimpleNamespace(state=str(value), attributes=attributes, last_reported=data.pop("reported", None))
+        old = types.SimpleNamespace(state="100", attributes={})
+        return types.SimpleNamespace(data={"entity_id": "sensor.p", "new_state": new, "old_state": old})
+
+    def test_readings_of_one_burst_are_all_stored_whichever_job_runs_first(self, tmp_path):
+        """A source that delivers late readings together: the threads can run their jobs in any order."""
+        c = source_coordinator(tmp_path)
+        c._time_attr["sensor.p"] = "measured_at"
+        jobs = self._waiting_jobs(c)
+        now = int(time.time())
+        times = [now - 60 * minutes for minutes in (20, 15, 10, 5, 0)]
+        for k, t in enumerate(times):
+            c._async_state_changed(self._event(120 + k, t))
+        assert len(jobs) == 5
+        for job in reversed(jobs):
+            job()
+        assert [(r.timestamp, r.raw) for r in c.storage.readings] == [(t, 120.0 + k) for k, t in enumerate(times)]
+        assert c.current_glucose == 124.0 and not c._waiting
+
+    def test_a_repeated_state_and_a_change_keep_their_order(self, tmp_path, clock):
+        """Without measurement times: an unchanged value reported again, then a new value."""
+        now = clock(1_793_000_000)
+        c = source_coordinator(tmp_path)
+        c._watch_source = True
+        jobs = self._waiting_jobs(c)
+        c._async_state_reported(self._event(120, reported=datetime.fromtimestamp(now, UTC)))
+        now = clock(1_793_000_300)
+        c._async_state_changed(self._event(125))
+        for job in reversed(jobs):
+            job()
+        assert [r.raw for r in c.storage.readings] == [120.0, 125.0]
+
+    def test_a_reading_that_arrives_during_setup_follows_the_source_s_state_at_setup(self, tmp_path, monkeypatch):
+        """Setup processes the sources' current states while the listeners already run."""
+
+        async def no_import(*args, **kw):
+            return 0
+
+        monkeypatch.setattr(co, "async_import_history", no_import)
+        hass = make_hass(tmp_path)
+        c = co.GlucoCraftCoordinator(hass, "t", entry(glucose_entity="sensor.p", primary_time_attribute="measured_at"))
+        c.hass = hass
+        c._schedule_state_save = lambda: None
+        now = int(time.time())
+        hass.states.d["sensor.p"] = self._event(120, now - 300).data["new_state"]
+        run, reading_jobs = hass.async_add_executor_job, []
+
+        async def newer_job_first(fn, *args):
+            """Run the job of a reading that arrives now before the job of the reading at setup."""
+            if fn in (c._stats_pass, c.storage.load, c.locked) or reading_jobs:
+                return await run(fn, *args)
+            reading_jobs.append(fn)
+            newer = []
+            hass.async_add_executor_job = lambda f, *a: newer.append((f, a))
+            c._async_state_changed(self._event(125, now))
+            hass.async_add_executor_job = newer_job_first
+            for f, a in newer:
+                f(*a)
+            return await run(fn, *args)
+
+        hass.async_add_executor_job = newer_job_first
+        asyncio.run(c.async_setup())
+        assert reading_jobs
+        assert [r.raw for r in c.storage.readings] == [120.0, 125.0]
+
+    def test_a_second_job_waits_until_the_first_reading_is_processed(self, tmp_path, monkeypatch):
+        """The order holds while the first reading is being processed too, not only at the start of the jobs."""
+        c = source_coordinator(tmp_path)
+        jobs = self._waiting_jobs(c)
+        started, go_on, done = threading.Event(), threading.Event(), []
+
+        def process(entity_id, name, value, *rest):
+            if value == 1.0:
+                started.set()
+                assert go_on.wait(10)
+            done.append(value)
+
+        monkeypatch.setattr(c, "_process_and_notify", process)
+        for value in (1.0, 2.0):
+            c._queue_reading("sensor.p", "P", value, 0, True, None)
+        first, second = (threading.Thread(target=job) for job in jobs)
+        first.start()
+        assert started.wait(10)
+        second.start()
+        second.join(0.2)
+        assert done == []
+        go_on.set()
+        first.join(10)
+        second.join(10)
+        assert done == [1.0, 2.0]
+
+    def test_a_waiting_reading_is_not_stored_after_the_shutdown(self, tmp_path):
+        c = source_coordinator(tmp_path)
+        jobs = self._waiting_jobs(c)
+        c._async_state_changed(self._event(120))
+        c._shut_down = True  # the first step of async_shutdown
+        jobs[0]()
+        assert c.storage.reading_count == 0 and not c._waiting
 
 
 # ------------------------------------------------------------------------------------------------ boundaries

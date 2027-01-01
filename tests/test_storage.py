@@ -563,7 +563,7 @@ class TestStateReported:
         assert calls == []
         c._src_last_ts["sensor.p"] = now - 240  # a new reading with an unchanged value
         c._async_state_reported(self.event("sensor.p", reported=rep))
-        assert len(calls) == 1 and calls[0][1:] == ("sensor.p", "sensor.p", 120.0, now, False, None)
+        assert len(calls) == 1 and list(c._waiting) == [("sensor.p", "sensor.p", 120.0, now, False, None)]
 
     def test_with_measurement_time_is_the_same_measurement(self, tmp_path):
         c, calls = self.make(tmp_path)

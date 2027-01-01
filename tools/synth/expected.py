@@ -584,8 +584,7 @@ def weekly(store: Store, tz: ZoneInfo, now: int, weeks: int = 26) -> list[dict |
     for k in range(weeks):
         b = local_midnight(end, tz, 7 * k)
         a = local_midnight(end, tz, 7 * (k + 1))
-        segs = store.segments(a, b, clipped=False)
-        m = metrics(segs, b - a)
+        m = metrics(store.segments(a, b), b - a)
         m["enough"] = m["covered_s"] * 100 >= WEEK_MIN_PCT * (b - a)
         out.append(m if m["covered_s"] else None)
     return out

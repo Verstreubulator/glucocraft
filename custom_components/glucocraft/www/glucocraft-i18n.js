@@ -30,8 +30,10 @@
  * Numbers, dates, times and units are not in the catalogues: the cards format them with the regional settings and pass
  * them as parameters.
  * A missing key shows the key itself (reported once on the console), so that a gap is visible, never silent.
+ * A file that cannot be read (no connection, a server error) is reported once on the console and tried again until it
+ * is read; load() waits for it, so that every card draws with its texts, never with keys.
  */
-const GCI18N_VERSION = "0.0.1";
+const GCI18N_VERSION = "0.0.2";
 
 if (!globalThis.glucocraftI18n) {
   const FALLBACK = "en";
@@ -62,16 +64,29 @@ if (!globalThis.glucocraftI18n) {
     return out;
   };
 
-  // one catalogue file, fetched once; a missing file (another language without this area) is an empty catalogue
+  // the seconds to wait before each further try of a file that could not be read: a short interruption is over soon,
+  // a longer one is tried once a minute, as GlucoCraft's data files
+  const RETRY_S = [5, 15, 30, 60];
+  // the texts of one catalogue file; a language without this area (HTTP 404) is an empty catalogue, but English, the
+  // fallback, has every area
+  const readFile = async (id, url, optional) => {
+    for (let tries = 0; ; tries++) {
+      let reason;
+      try {
+        const r = await fetch(url);
+        if (r.ok) return flatten(await r.json());
+        if (r.status === 404 && optional) return {};
+        reason = `HTTP ${r.status}`;
+      } catch (err) { reason = err; }
+      if (!tries) console.warn(`GlucoCraft: language file ${id}.json not read; tried again until it is`, reason);
+      await new Promise((done) => { setTimeout(done, 1000 * RETRY_S[Math.min(tries, RETRY_S.length - 1)]); });
+    }
+  };
+  // one catalogue file, fetched once for every card that waits for it
   const fetchFile = (code, area) => {
     const id = `${code}/${area}`;
-    files[id] ||= fetch(new URL(`./i18n/${code}/${area}.json`, import.meta.url).href)
-      .then((r) => (r.ok ? r.json() : {}))
-      .catch((err) => {
-        console.warn(`GlucoCraft: language file ${id}.json not read`, err);
-        return {};
-      })
-      .then((data) => { texts[id] = flatten(data); });
+    files[id] ||= readFile(id, new URL(`./i18n/${code}/${area}.json`, import.meta.url).href, code !== FALLBACK)
+      .then((entries) => { texts[id] = entries; });
     return files[id];
   };
 
@@ -110,6 +125,8 @@ if (!globalThis.glucocraftI18n) {
       const code = requested(hass);
       return code === api.language && areas.every((a) => areasOf[code]?.has(a));
     },
+    /** True once the texts of this area are loaded, in whatever language (a caller without a Home Assistant state). */
+    loaded(area = "frontend") { return !!areasOf[api.language]?.has(area); },
     /** Load the catalogues of these areas for the language of this Home Assistant state, with the English fallback. */
     async load(hass, areas = ["frontend"]) {
       const code = requested(hass);
